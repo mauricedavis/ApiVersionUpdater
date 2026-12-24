@@ -3,11 +3,6 @@
     <description>Full access to API Version Updater custom objects and fields</description>
     <fieldPermissions>
         <editable>true</editable>
-        <field>BackupItem__c.ArtifactType__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <fieldPermissions>
-        <editable>true</editable>
         <field>BackupItem__c.BackupCreatedAt__c</field>
         <readable>true</readable>
     </fieldPermissions>
