@@ -44,7 +44,6 @@ public with sharing class SessionService {
         @AuraEnabled public String scanId;
     }
     
-    @AuraEnabled
     public static SessionDto getCurrentSession() {
         String userId = UserInfo.getUserId();
         
@@ -129,7 +128,6 @@ public with sharing class SessionService {
         return dto;
     }
     
-    @AuraEnabled
     public static SessionDto updateSessionScan(String scanId) {
         UserSession__c session = getOrCreateSession();
         session.CurrentScan__c = scanId;
@@ -140,7 +138,6 @@ public with sharing class SessionService {
         return getCurrentSession();
     }
     
-    @AuraEnabled
     public static SessionDto updateSessionPlan(String planId) {
         UserSession__c session = getOrCreateSession();
         session.CurrentChangePlan__c = planId;
@@ -150,7 +147,6 @@ public with sharing class SessionService {
         return getCurrentSession();
     }
     
-    @AuraEnabled
     public static SessionDto viewSessionPlan(String planId) {
         UserSession__c session = getOrCreateSession();
         session.CurrentChangePlan__c = planId;
@@ -159,7 +155,6 @@ public with sharing class SessionService {
         return getCurrentSession();
     }
     
-    @AuraEnabled
     public static SessionDto updateSessionDeploymentRun(String deploymentRunId) {
         UserSession__c session = getOrCreateSession();
         session.CurrentDeploymentRun__c = deploymentRunId;
@@ -168,7 +163,6 @@ public with sharing class SessionService {
         return getCurrentSession();
     }
     
-    @AuraEnabled
     public static void clearSession() {
         String userId = UserInfo.getUserId();
         List<UserSession__c> sessions = [
@@ -179,7 +173,6 @@ public with sharing class SessionService {
         }
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<ScanSummaryDto> getScanHistory() {
         List<ScanSummaryDto> scans = new List<ScanSummaryDto>();
         
@@ -205,7 +198,6 @@ public with sharing class SessionService {
         return scans;
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<PlanSummaryDto> getPlanHistory() {
         List<PlanSummaryDto> plans = new List<PlanSummaryDto>();
         

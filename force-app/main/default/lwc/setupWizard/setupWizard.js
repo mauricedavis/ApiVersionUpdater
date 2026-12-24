@@ -23,8 +23,6 @@ export default class SetupWizard extends LightningElement {
                 this.currentStep = 4;
             } else if (this.setupStatus.hasNamedCredential && !this.setupStatus.hasUserAuthenticated) {
                 this.currentStep = 3;
-            } else if (this.setupStatus.hasExternalCredential) {
-                this.currentStep = 2;
             } else {
                 this.currentStep = 1;
             }
@@ -69,7 +67,7 @@ export default class SetupWizard extends LightningElement {
     }
 
     get step1Status() {
-        return this.setupStatus?.hasExternalCredential ? 'completed' : (this.currentStep === 1 ? 'active' : 'pending');
+        return this.setupStatus?.hasNamedCredential ? 'completed' : (this.currentStep === 1 ? 'active' : 'pending');
     }
 
     get step2Status() {
@@ -100,36 +98,33 @@ export default class SetupWizard extends LightningElement {
         return `step-indicator ${this.step4Status}`;
     }
 
+    // The My Domain URL from Apex. The browser address is the lightning.force.com one, which the API does not accept.
     get orgDomain() {
-        return window.location.origin;
+        return this.setupStatus?.orgDomainUrl;
     }
 
-    get callbackUrl() {
-        return `${this.orgDomain}/services/authcallback/API_Version_Updater`;
+    get authorizeUrl() {
+        return `${this.orgDomain}/services/oauth2/authorize`;
     }
 
-    get setupUrl() {
-        return `${this.orgDomain}/lightning/setup/SetupOneHome/home`;
+    get tokenUrl() {
+        return `${this.orgDomain}/services/oauth2/token`;
     }
 
-    get appManagerUrl() {
-        return `${this.orgDomain}/lightning/setup/NavigationMenus/home`;
-    }
-
-    get newConnectedAppUrl() {
-        return `${this.orgDomain}/lightning/setup/ConnectedApplication/new`;
+    get setupHomeUrl() {
+        return '/lightning/setup/SetupOneHome/home';
     }
 
     get namedCredentialsUrl() {
-        return `${this.orgDomain}/lightning/setup/NamedCredential/home`;
+        return '/lightning/setup/NamedCredential/home';
     }
 
-    get externalCredentialsUrl() {
-        return `${this.orgDomain}/lightning/setup/ExternalCredentials/home`;
+    get personalSettingsUrl() {
+        return '/lightning/settings/personal/PersonalInformation/home';
     }
 
     get permissionSetsUrl() {
-        return `${this.orgDomain}/lightning/setup/PermSets/home`;
+        return '/lightning/setup/PermSets/home';
     }
 
     handleGoToStep(event) {

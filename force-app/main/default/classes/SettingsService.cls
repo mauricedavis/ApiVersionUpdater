@@ -32,7 +32,6 @@ public with sharing class SettingsService {
         }
     }
     
-    @AuraEnabled(cacheable=true)
     public static SettingsDto getSettings() {
         List<AuditEvent__c> settingsEvents = [
             SELECT DetailsJson__c 
@@ -56,7 +55,6 @@ public with sharing class SettingsService {
         }
     }
     
-    @AuraEnabled
     public static SettingsDto saveSettings(String settingsJson) {
         SettingsDto settings = (SettingsDto) JSON.deserialize(settingsJson, SettingsDto.class);
         
@@ -75,22 +73,22 @@ public with sharing class SettingsService {
     
     private static void validateSettings(SettingsDto settings) {
         if (settings.includedTypes == null || settings.includedTypes.isEmpty()) {
-            throw new AuraHandledException('At least one component type must be selected');
+            throw AccessService.error('At least one component type must be selected');
         }
         
         if (String.isBlank(settings.targetApiVersion)) {
-            throw new AuraHandledException('Target API version is required');
+            throw AccessService.error('Target API version is required');
         }
         
         Decimal targetVersion;
         try {
             targetVersion = Decimal.valueOf(settings.targetApiVersion);
         } catch (Exception e) {
-            throw new AuraHandledException('Invalid target API version format');
+            throw AccessService.error('Invalid target API version format');
         }
         
-        if (targetVersion < 30.0 || targetVersion > 70.0) {
-            throw new AuraHandledException('Target API version must be between 30.0 and 70.0');
+        if (targetVersion < 30.0 || targetVersion > 99.0) {
+            throw AccessService.error('Target API version must be 30.0 or higher');
         }
         
         Set<String> validTypes = new Set<String>{
@@ -98,22 +96,21 @@ public with sharing class SettingsService {
         };
         for (String t : settings.includedTypes) {
             if (!validTypes.contains(t)) {
-                throw new AuraHandledException('Invalid component type: ' + t);
+                throw AccessService.error('Invalid component type: ' + t);
             }
         }
         
         Set<String> validScopes = new Set<String>{'PackageOnly', 'CustomOnly', 'All'};
         if (!validScopes.contains(settings.scopePolicy)) {
-            throw new AuraHandledException('Invalid scope policy');
+            throw AccessService.error('Invalid scope policy');
         }
         
         Set<String> validIncrementPolicies = new Set<String>{'IncrementalOnly', 'AllowJumps'};
         if (!validIncrementPolicies.contains(settings.incrementPolicy)) {
-            throw new AuraHandledException('Invalid increment policy');
+            throw AccessService.error('Invalid increment policy');
         }
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<String> getSupportedComponentTypes() {
         return new List<String>{
             'ApexClass',
@@ -123,10 +120,11 @@ public with sharing class SettingsService {
         };
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<String> getAvailableApiVersions() {
         List<String> versions = new List<String>();
-        for (Integer i = 65; i >= 21; i--) {
+        // Falls back to 65.0 until the Named Credential is set up.
+        Decimal latest = ToolingApiService.getLatestApiVersion();
+        for (Integer i = latest == null ? 65 : latest.intValue(); i >= 21; i--) {
             versions.add(String.valueOf(i) + '.0');
         }
         return versions;

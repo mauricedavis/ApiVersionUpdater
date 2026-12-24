@@ -9,7 +9,6 @@ public with sharing class BaselineService {
         @AuraEnabled public String baselineMode;
     }
     
-    @AuraEnabled
     public static Map<String, String> getBaselineHashes(List<String> fullNames, String artifactType, String baselineMode) {
         Map<String, String> hashes = new Map<String, String>();
         
@@ -35,7 +34,6 @@ public with sharing class BaselineService {
         return hashes;
     }
     
-    @AuraEnabled
     public static String getBaselineHash(String fullName, String artifactType, String baselineMode) {
         Map<String, String> hashes = getBaselineHashes(
             new List<String>{fullName}, 
@@ -45,7 +43,6 @@ public with sharing class BaselineService {
         return hashes.get(fullName);
     }
     
-    @AuraEnabled
     public static void storeBaseline(String scanId, String artifactType, String fullName, 
                                       String contentHash, Decimal apiVersion) {
         List<ArtifactSnapshot__c> existing = [
@@ -74,7 +71,6 @@ public with sharing class BaselineService {
         }
     }
     
-    @AuraEnabled
     public static void storeBaselineBatch(String scanId, List<BaselineEntryDto> entries) {
         List<ArtifactSnapshot__c> snapshots = new List<ArtifactSnapshot__c>();
         
@@ -96,7 +92,6 @@ public with sharing class BaselineService {
         }
     }
     
-    @AuraEnabled
     public static Map<String, Boolean> checkDrift(String scanId, String baselineMode) {
         Map<String, Boolean> driftMap = new Map<String, Boolean>();
         
@@ -131,7 +126,6 @@ public with sharing class BaselineService {
         return driftMap;
     }
     
-    @AuraEnabled
     public static void updateDriftFlags(String scanId, Map<String, Boolean> driftMap) {
         List<ArtifactSnapshot__c> snapshots = [
             SELECT Id, FullName__c, ChangedFromBaseline__c
@@ -154,7 +148,6 @@ public with sharing class BaselineService {
         }
     }
     
-    @AuraEnabled
     public static Scan__c createBaselineScan(String baselineMode) {
         Scan__c scan = new Scan__c(
             Status__c = 'Queued',
@@ -181,7 +174,6 @@ public with sharing class BaselineService {
         return scan;
     }
     
-    @AuraEnabled
     public static Integer getBaselineCount(String baselineMode) {
         return [
             SELECT COUNT()

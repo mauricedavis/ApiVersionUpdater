@@ -32,7 +32,6 @@ public with sharing class InventoryService {
         @AuraEnabled public Integer offset;
     }
     
-    @AuraEnabled
     public static InventoryResultDto queryArtifacts(String filterJson) {
         FilterDto filter = (FilterDto) JSON.deserialize(filterJson, FilterDto.class);
         
@@ -246,7 +245,6 @@ public with sharing class InventoryService {
         return conditions;
     }
     
-    @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getInventoryCounts() {
         Map<String, Integer> counts = new Map<String, Integer>();
         
@@ -258,12 +256,15 @@ public with sharing class InventoryService {
         return counts;
     }
     
-    @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getVersionDistribution(String artifactType) {
+        // escapeSingleQuotes does not make an object name safe, so allow known types only.
+        if (!ToolingApiService.isSupportedType(artifactType)) {
+            throw AccessService.error('Unsupported component type');
+        }
         Map<String, Integer> distribution = new Map<String, Integer>();
         
         String query = 'SELECT ApiVersion FROM ' + 
-                       String.escapeSingleQuotes(artifactType) + 
+                       artifactType + 
                        ' WHERE NamespacePrefix = null LIMIT 10000';
         
         for (SObject record : Database.query(query)) {
@@ -301,7 +302,6 @@ public with sharing class InventoryService {
         @AuraEnabled public Decimal compliancePercentage;
     }
     
-    @AuraEnabled
     public static ComplianceMetricsDto getComplianceMetrics(Decimal targetApiVersion, String scopePolicy) {
         ComplianceMetricsDto metrics = new ComplianceMetricsDto();
         metrics.targetApiVersion = targetApiVersion;
@@ -379,7 +379,6 @@ public with sharing class InventoryService {
         return metrics;
     }
     
-    @AuraEnabled(cacheable=true)
     public static Map<String, Map<String, Integer>> getVersionDistributionAllTypes(String scopePolicy) {
         Map<String, Map<String, Integer>> allDistributions = new Map<String, Map<String, Integer>>();
         
@@ -424,7 +423,6 @@ public with sharing class InventoryService {
         @AuraEnabled public Map<String, Integer> countByType;
     }
     
-    @AuraEnabled
     public static NonCompliantComponentsDto getNonCompliantComponents(Decimal targetApiVersion, String scopePolicy) {
         NonCompliantComponentsDto result = new NonCompliantComponentsDto();
         result.targetApiVersion = targetApiVersion;
@@ -563,7 +561,6 @@ public with sharing class InventoryService {
         return artifacts;
     }
     
-    @AuraEnabled
     public static ArtifactDto getArtifactDetails(String artifactId, String artifactType) {
         switch on artifactType {
             when 'ApexClass' {
@@ -613,7 +610,7 @@ public with sharing class InventoryService {
                 return dto;
             }
             when else {
-                throw new AuraHandledException('Unsupported artifact type: ' + artifactType);
+                throw AccessService.error('Unsupported artifact type: ' + artifactType);
             }
         }
     }

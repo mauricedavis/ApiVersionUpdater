@@ -25,7 +25,6 @@ public with sharing class ScanService {
         @AuraEnabled public Map<String, Object> summary;
     }
     
-    @AuraEnabled
     public static String startScan(String requestJson) {
         ScanRequestDto request = (ScanRequestDto) JSON.deserialize(
             requestJson, 
@@ -59,7 +58,6 @@ public with sharing class ScanService {
         return scan.Id;
     }
     
-    @AuraEnabled
     public static ScanStatusDto getScanStatus(String scanId) {
         if (String.isBlank(scanId)) {
             return null;
@@ -116,7 +114,6 @@ public with sharing class ScanService {
         return status;
     }
     
-    @AuraEnabled
     public static void cancelScan(String scanId) {
         Scan__c scan = [SELECT Id, Status__c FROM Scan__c WHERE Id = :scanId];
         
@@ -131,21 +128,20 @@ public with sharing class ScanService {
         }
     }
     
-    @AuraEnabled
     public static void deleteScan(String scanId) {
         if (String.isBlank(scanId)) {
-            throw new AuraHandledException('Scan ID is required');
+            throw AccessService.error('Scan ID is required');
         }
         
         List<Scan__c> scans = [SELECT Id, Status__c FROM Scan__c WHERE Id = :scanId LIMIT 1];
         if (scans.isEmpty()) {
-            throw new AuraHandledException('Scan not found');
+            throw AccessService.error('Scan not found');
         }
         
         Scan__c scan = scans[0];
         
         if (scan.Status__c == 'Running' || scan.Status__c == 'Queued') {
-            throw new AuraHandledException('Cannot delete a scan that is currently running. Cancel it first.');
+            throw AccessService.error('Cannot delete a scan that is currently running. Cancel it first.');
         }
         
         List<ArtifactSnapshot__c> snapshots = [
@@ -213,7 +209,6 @@ public with sharing class ScanService {
         });
     }
     
-    @AuraEnabled
     public static List<ScanStatusDto> getRecentScans(Integer limitCount, Long cacheBuster) {
         List<ScanStatusDto> scans = new List<ScanStatusDto>();
         

@@ -86,6 +86,16 @@
                 <default>false</default>
                 <label>Scan Deleted</label>
             </value>
+            <value>
+                <fullName>BackupCleanedUp</fullName>
+                <default>false</default>
+                <label>Backup Cleaned Up</label>
+            </value>
+            <value>
+                <fullName>BackupExpirationNotificationsSent</fullName>
+                <default>false</default>
+                <label>Backup Expiration Notifications Sent</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

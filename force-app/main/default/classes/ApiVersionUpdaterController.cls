@@ -7,96 +7,115 @@ public with sharing class ApiVersionUpdaterController {
     
     @AuraEnabled(cacheable=true)
     public static SettingsService.SettingsDto getSettings() {
+        AccessService.requireView();
         return SettingsService.getSettings();
     }
     
     @AuraEnabled
     public static SettingsService.SettingsDto saveSettings(String settingsJson) {
+        AccessService.requireAnalyze();
         return SettingsService.saveSettings(settingsJson);
     }
     
     @AuraEnabled(cacheable=true)
     public static List<String> getSupportedComponentTypes() {
+        AccessService.requireView();
         return SettingsService.getSupportedComponentTypes();
     }
     
     @AuraEnabled(cacheable=true)
     public static List<String> getAvailableApiVersions() {
+        AccessService.requireView();
         return SettingsService.getAvailableApiVersions();
     }
     
     @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getInventoryCounts() {
+        AccessService.requireView();
         return InventoryService.getInventoryCounts();
     }
     
     @AuraEnabled
     public static InventoryService.InventoryResultDto queryArtifacts(String filterJson) {
+        AccessService.requireView();
         return InventoryService.queryArtifacts(filterJson);
     }
     
     @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getVersionDistribution(String artifactType) {
+        AccessService.requireView();
         return InventoryService.getVersionDistribution(artifactType);
     }
     
     @AuraEnabled
     public static InventoryService.ComplianceMetricsDto getComplianceMetrics(Decimal targetApiVersion, String scopePolicy) {
+        AccessService.requireView();
         return InventoryService.getComplianceMetrics(targetApiVersion, scopePolicy);
     }
     
     @AuraEnabled(cacheable=true)
     public static Map<String, Map<String, Integer>> getVersionDistributionAllTypes(String scopePolicy) {
+        AccessService.requireView();
         return InventoryService.getVersionDistributionAllTypes(scopePolicy);
     }
     
     @AuraEnabled
     public static InventoryService.ArtifactDto getArtifactDetails(String artifactId, String artifactType) {
+        AccessService.requireView();
         return InventoryService.getArtifactDetails(artifactId, artifactType);
     }
     
     @AuraEnabled
     public static InventoryService.NonCompliantComponentsDto getNonCompliantComponents(Decimal targetApiVersion, String scopePolicy) {
+        AccessService.requireView();
         return InventoryService.getNonCompliantComponents(targetApiVersion, scopePolicy);
     }
     
     @AuraEnabled
     public static ContentService.ContentDto fetchContent(String artifactId, String artifactType) {
+        AccessService.requireView();
         return ContentService.fetchContent(artifactId, artifactType);
     }
     
     @AuraEnabled
     public static String startScan(String requestJson) {
+        AccessService.requireAnalyze();
         return ScanService.startScan(requestJson);
     }
     
     @AuraEnabled
     public static ScanService.ScanStatusDto getScanStatus(String scanId) {
+        AccessService.requireView();
         return ScanService.getScanStatus(scanId);
     }
     
     @AuraEnabled
     public static void cancelScan(String scanId) {
+        AccessService.requireAnalyze();
         ScanService.cancelScan(scanId);
     }
     
     @AuraEnabled
     public static void deleteScan(String scanId) {
+        AccessService.requireAnalyze();
         ScanService.deleteScan(scanId);
     }
     
     @AuraEnabled
     public static List<ScanService.ScanStatusDto> getRecentScans(Integer limitCount, Long cacheBuster) {
+        AccessService.requireView();
         return ScanService.getRecentScans(limitCount, cacheBuster);
     }
     
     @AuraEnabled(cacheable=true)
     public static List<AnalysisService.FindingDto> getFindingsByScan(String scanId) {
+        AccessService.requireView();
         return AnalysisService.getFindingsByScan(scanId);
     }
     
     @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getFindingsSummary(String scanId) {
+        AccessService.requireView();
         return AnalysisService.getFindingsSummary(scanId);
     }
     
@@ -104,42 +123,38 @@ public with sharing class ApiVersionUpdaterController {
     public static String createChangePlan(String scanId, String targetApiVersion, 
                                            String incrementPolicy, Boolean validateOnly,
                                            String testPolicy) {
+        AccessService.requireAnalyze();
         return DeploymentService.createChangePlan(scanId, targetApiVersion, 
                                                    incrementPolicy, validateOnly, testPolicy);
     }
     
     @AuraEnabled
     public static DeploymentService.ChangePlanDto getChangePlan(String planId) {
+        AccessService.requireView();
         return DeploymentService.getChangePlan(planId);
     }
     
     @AuraEnabled
     public static List<DeploymentService.ChangeItemDto> getChangeItems(String planId) {
+        AccessService.requireView();
         return DeploymentService.getChangeItems(planId);
     }
     
     @AuraEnabled
-    public static String executePlan(String planId) {
-        return DeploymentService.executePlan(planId);
-    }
-    
-    @AuraEnabled
-    public static String executePlanWithBackup(String planId, Boolean createBackup, List<String> selectedItemIds, String testLevel) {
-        return DeploymentService.executePlanWithBackup(planId, createBackup, selectedItemIds, testLevel);
-    }
-    
-    @AuraEnabled
     public static String executePlanWithOptions(String planId, Boolean createBackup, List<String> selectedItemIds, String testLevel, Boolean validateOnly) {
+        AccessService.requireDeploy();
         return DeploymentService.executePlanWithOptions(planId, createBackup, selectedItemIds, testLevel, validateOnly);
     }
     
     @AuraEnabled
     public static void resetPlanForRetry(String planId) {
+        AccessService.requireAnalyze();
         DeploymentService.resetPlanForRetry(planId);
     }
     
     @AuraEnabled
     public static void setWriteModeEnabled(Boolean enabled) {
+        AccessService.requireDeploy();
         OrgContextService.setWriteModeEnabled(enabled);
     }
     
@@ -147,78 +162,75 @@ public with sharing class ApiVersionUpdaterController {
     
     @AuraEnabled
     public static String createBackupForDeployment(String deploymentRunId) {
+        AccessService.requireDeploy();
         return BackupService.createBackupForDeployment(deploymentRunId);
     }
     
     @AuraEnabled(cacheable=true)
     public static BackupService.BackupSummaryDto getBackupSummary(String deploymentRunId) {
+        AccessService.requireView();
         return BackupService.getBackupSummary(deploymentRunId);
     }
     
     @AuraEnabled(cacheable=true)
     public static List<BackupService.BackupItemDto> getBackupItems(String deploymentRunId) {
+        AccessService.requireView();
         return BackupService.getBackupItems(deploymentRunId);
     }
     
     @AuraEnabled
     public static BackupService.BackupSummaryDto getBackupSummaryByPlan(String planId) {
+        AccessService.requireView();
         return BackupService.getBackupSummaryByPlan(planId);
     }
     
     @AuraEnabled
     public static List<BackupService.BackupItemDto> getBackupItemsByPlan(String planId) {
+        AccessService.requireView();
         return BackupService.getBackupItemsByPlan(planId);
     }
     
     @AuraEnabled
     public static String getBackupContent(String backupItemId) {
+        AccessService.requireView();
         return BackupService.getBackupContent(backupItemId);
     }
     
     @AuraEnabled
     public static String getBackupMetadata(String backupItemId) {
+        AccessService.requireView();
         return BackupService.getBackupMetadata(backupItemId);
     }
     
     @AuraEnabled
     public static void cleanupBackup(String deploymentRunId) {
+        AccessService.requireDeploy();
         BackupService.cleanupBackup(deploymentRunId);
     }
     
     // Restore Service Methods
     
     @AuraEnabled
-    public static List<RestoreService.RestoreResultDto> restoreAll(String deploymentRunId) {
-        return RestoreService.restoreAll(deploymentRunId);
-    }
-    
-    @AuraEnabled
-    public static RestoreService.RestoreResultDto restoreItem(String backupItemId) {
-        return RestoreService.restoreItem(backupItemId);
-    }
-    
-    @AuraEnabled
-    public static String previewBackupContent(String backupItemId) {
-        return RestoreService.previewBackupContent(backupItemId);
-    }
-    
-    @AuraEnabled
     public static RestoreService.DiffResultDto getDiff(String backupItemId) {
+        AccessService.requireView();
         return RestoreService.getDiff(backupItemId);
     }
     
     @AuraEnabled
     public static RestoreService.ManualRestoreDto getManualRestoreData(String backupItemId) {
+        AccessService.requireView();
         return RestoreService.getManualRestoreData(backupItemId);
     }
     
     @AuraEnabled
     public static RestoreService.VerifyRestoreResultDto verifyAndMarkRestored(String backupItemId) {
+        AccessService.requireDeploy();
         return RestoreService.verifyAndMarkRestored(backupItemId);
     }
     
     @AuraEnabled
     public static RestoreService.VerifyRestoreResultDto markAsRestoredManually(String backupItemId) {
+        AccessService.requireDeploy();
         return RestoreService.markAsRestoredManually(backupItemId);
     }
     
@@ -226,11 +238,13 @@ public with sharing class ApiVersionUpdaterController {
     
     @AuraEnabled
     public static Map<String, Object> getBackupScheduleStatus() {
+        AccessService.requireView();
         return BackupNotificationSchedulable.getScheduleStatus();
     }
     
     @AuraEnabled
     public static void toggleBackupSchedule(Boolean enable) {
+        AccessService.requireDeploy();
         BackupNotificationSchedulable.toggleSchedule(enable);
     }
     
@@ -238,46 +252,55 @@ public with sharing class ApiVersionUpdaterController {
     
     @AuraEnabled
     public static SessionService.SessionDto getCurrentSession() {
+        AccessService.requireView();
         return SessionService.getCurrentSession();
     }
     
     @AuraEnabled
     public static SessionService.SessionDto updateSessionScan(String scanId) {
+        AccessService.requireView();
         return SessionService.updateSessionScan(scanId);
     }
     
     @AuraEnabled
     public static SessionService.SessionDto updateSessionPlan(String planId) {
+        AccessService.requireView();
         return SessionService.updateSessionPlan(planId);
     }
     
     @AuraEnabled
     public static SessionService.SessionDto viewSessionPlan(String planId) {
+        AccessService.requireView();
         return SessionService.viewSessionPlan(planId);
     }
     
     @AuraEnabled
     public static SessionService.SessionDto updateSessionDeploymentRun(String deploymentRunId) {
+        AccessService.requireView();
         return SessionService.updateSessionDeploymentRun(deploymentRunId);
     }
     
     @AuraEnabled
     public static void clearSession() {
+        AccessService.requireView();
         SessionService.clearSession();
     }
     
     @AuraEnabled(cacheable=true)
     public static List<SessionService.ScanSummaryDto> getScanHistory() {
+        AccessService.requireView();
         return SessionService.getScanHistory();
     }
     
     @AuraEnabled(cacheable=true)
     public static List<SessionService.PlanSummaryDto> getPlanHistory() {
+        AccessService.requireView();
         return SessionService.getPlanHistory();
     }
     
     @AuraEnabled
     public static Map<String, Object> getDeploymentRunDetails(String runId) {
+        AccessService.requireView();
         if (String.isBlank(runId)) {
             return null;
         }
@@ -330,6 +353,7 @@ public with sharing class ApiVersionUpdaterController {
 
     @AuraEnabled
     public static Map<String, Object> getDeploymentErrorsForPlan(String planId) {
+        AccessService.requireView();
         if (String.isBlank(planId)) {
             return null;
         }
@@ -395,6 +419,7 @@ public with sharing class ApiVersionUpdaterController {
 
     @AuraEnabled
     public static List<Map<String, Object>> getDeploymentHistory(String planId) {
+        AccessService.requireView();
         List<Map<String, Object>> historyItems = new List<Map<String, Object>>();
         
         if (String.isBlank(planId)) {
@@ -466,31 +491,49 @@ public with sharing class ApiVersionUpdaterController {
     
     @AuraEnabled
     public static CodeRefactorService.CodeAnalysis analyzeClassForRefactor(String className) {
+        AccessService.requireAnalyze();
         return CodeRefactorService.analyzeClass(className);
     }
     
     @AuraEnabled
     public static CodeRefactorService.RefactorResult previewRefactor(String className, String fixOption) {
+        AccessService.requireAnalyze();
         return CodeRefactorService.previewRefactor(className, fixOption);
     }
     
     @AuraEnabled
-    public static CodeRefactorService.RefactorResult applyRefactor(String className, String fixOption) {
-        return CodeRefactorService.applyRefactor(className, fixOption);
-    }
-    
-    @AuraEnabled
     public static Map<String, Object> cleanupOrphanedContainers() {
+        AccessService.requireDeploy();
         return CodeRefactorService.cleanupOrphanedContainers();
     }
     
     @AuraEnabled
     public static void markItemsAsManuallyDeployed(List<Id> itemIds) {
+        AccessService.requireDeploy();
         DeploymentService.markItemsAsManuallyDeployed(itemIds);
     }
     
     @AuraEnabled
-    public static Map<String, Object> validateSelectedItems(String planId, List<String> selectedItemIds) {
-        return DeploymentService.validateSelectedItems(planId, selectedItemIds);
+    public static ContainerDeployService.Submission startValidation(String planId, List<String> selectedItemIds) {
+        AccessService.requireDeploy();
+        return DeploymentService.startValidation(planId, selectedItemIds);
+    }
+    
+    @AuraEnabled
+    public static DeploymentService.ValidationStatus checkValidation(String planId, String containerId, String requestId, List<String> itemIds) {
+        AccessService.requireDeploy();
+        return DeploymentService.checkValidation(planId, containerId, requestId, itemIds);
+    }
+    
+    @AuraEnabled
+    public static ContainerDeployService.Submission startRestore(String backupItemId) {
+        AccessService.requireDeploy();
+        return RestoreService.startRestore(backupItemId);
+    }
+    
+    @AuraEnabled
+    public static RestoreService.RestoreResultDto checkRestore(String backupItemId, String containerId, String requestId) {
+        AccessService.requireDeploy();
+        return RestoreService.checkRestore(backupItemId, containerId, requestId);
     }
 }

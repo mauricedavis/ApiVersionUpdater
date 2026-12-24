@@ -171,15 +171,15 @@
                     <template lwc:if={diffResult}>
                         <div class="slds-grid slds-gutters slds-m-bottom_medium">
                             <div class="slds-col slds-size_1-of-3">
-                                <lightning-badge label="Lines Added: {diffResult.linesAdded}" 
+                                <lightning-badge label={linesAddedLabel} 
                                                  class="slds-badge_success"></lightning-badge>
                             </div>
                             <div class="slds-col slds-size_1-of-3">
-                                <lightning-badge label="Lines Removed: {diffResult.linesRemoved}" 
+                                <lightning-badge label={linesRemovedLabel} 
                                                  class="slds-badge_error"></lightning-badge>
                             </div>
                             <div class="slds-col slds-size_1-of-3">
-                                <lightning-badge label="Lines Changed: {diffResult.linesChanged}"></lightning-badge>
+                                <lightning-badge label={linesChangedLabel}></lightning-badge>
                             </div>
                         </div>
                         
@@ -232,14 +232,14 @@
                         <p>Are you sure you want to restore <strong>{restorableItemCount}</strong> items to their original state?</p>
                         <p class="slds-text-color_error slds-m-top_small">
                             <lightning-icon icon-name="utility:warning" variant="error" size="x-small"></lightning-icon>
-                            This will overwrite the current code with the backed-up version.
+                            This will overwrite the current code and API version with the backed-up version.
                         </p>
                     </template>
                     <template lwc:else>
                         <p>Are you sure you want to restore <strong>{selectedItem.fullName}</strong> to its original state?</p>
                         <p class="slds-text-color_error slds-m-top_small">
                             <lightning-icon icon-name="utility:warning" variant="error" size="x-small"></lightning-icon>
-                            This will overwrite the current code with the backed-up version.
+                            This will overwrite the current code and API version with the backed-up version.
                         </p>
                     </template>
                 </div>
@@ -295,7 +295,7 @@
                 <div class="slds-modal__content slds-p-around_medium">
                     <div class="slds-notify slds-notify_alert slds-alert_warning slds-m-bottom_medium" role="alert">
                         <lightning-icon icon-name="utility:info" size="small" class="slds-m-right_x-small"></lightning-icon>
-                        <span>Due to Salesforce session limitations, automatic restore is not available. Please follow these steps to restore manually:</span>
+                        <span>Use these steps if the automatic restore did not work. Copying the code does not change the API version, so set that yourself on the Version Settings tab in Setup.</span>
                     </div>
                     
                     <!-- All 3 steps in a row at the top -->

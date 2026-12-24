@@ -1,21 +1,26 @@
-import { LightningElement, api, track, wire } from 'lwc';
+import { LightningElement, api, track } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
-import { refreshApex } from '@salesforce/apex';
 
-import getBackupSummary from '@salesforce/apex/ApiVersionUpdaterController.getBackupSummary';
-import getBackupItems from '@salesforce/apex/ApiVersionUpdaterController.getBackupItems';
 import getBackupSummaryByPlan from '@salesforce/apex/ApiVersionUpdaterController.getBackupSummaryByPlan';
 import getBackupItemsByPlan from '@salesforce/apex/ApiVersionUpdaterController.getBackupItemsByPlan';
 import getBackupContent from '@salesforce/apex/ApiVersionUpdaterController.getBackupContent';
 import createBackupForDeployment from '@salesforce/apex/ApiVersionUpdaterController.createBackupForDeployment';
 import cleanupBackup from '@salesforce/apex/ApiVersionUpdaterController.cleanupBackup';
-import restoreAll from '@salesforce/apex/ApiVersionUpdaterController.restoreAll';
-import restoreItem from '@salesforce/apex/ApiVersionUpdaterController.restoreItem';
+import startRestore from '@salesforce/apex/ApiVersionUpdaterController.startRestore';
+import checkRestore from '@salesforce/apex/ApiVersionUpdaterController.checkRestore';
 import getDiff from '@salesforce/apex/ApiVersionUpdaterController.getDiff';
 import getDeploymentHistory from '@salesforce/apex/ApiVersionUpdaterController.getDeploymentHistory';
 import getManualRestoreData from '@salesforce/apex/ApiVersionUpdaterController.getManualRestoreData';
 import verifyAndMarkRestored from '@salesforce/apex/ApiVersionUpdaterController.verifyAndMarkRestored';
 import markAsRestoredManually from '@salesforce/apex/ApiVersionUpdaterController.markAsRestoredManually';
+
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLLS = 150;
+
+const wait = (ms) => new Promise((resolve) => {
+    // eslint-disable-next-line @lwc/lwc/no-async-operation
+    setTimeout(resolve, ms);
+});
 
 const getRowActions = (row, doneCallback) => {
     const actions = [
@@ -25,6 +30,7 @@ const getRowActions = (row, doneCallback) => {
     
     if (row.restoreStatus !== 'Restored') {
         actions.push({ label: 'Restore', name: 'restore' });
+        actions.push({ label: 'Restore Manually', name: 'restoreManually' });
     }
     
     doneCallback(actions);
@@ -171,6 +177,18 @@ export default class BackupRestorePanel extends LightningElement {
         return this.restorableItemCount > 0;
     }
     
+    get linesAddedLabel() {
+        return `Lines Added: ${this.diffResult.linesAdded}`;
+    }
+    
+    get linesRemovedLabel() {
+        return `Lines Removed: ${this.diffResult.linesRemoved}`;
+    }
+    
+    get linesChangedLabel() {
+        return `Lines Changed: ${this.diffResult.linesChanged}`;
+    }
+    
     get diffHasChanges() {
         return this.diffResult && (this.diffResult.hasContentChanges || this.diffResult.hasMetadataChanges);
     }
@@ -189,6 +207,10 @@ export default class BackupRestorePanel extends LightningElement {
             case 'restore':
                 this.handleRestoreSingle(row);
                 break;
+            case 'restoreManually':
+                this.openManualRestore(row);
+                break;
+            default:
         }
     }
     
@@ -253,30 +275,68 @@ export default class BackupRestorePanel extends LightningElement {
         this.isLoading = true;
         this.showRestoreConfirmModal = false;
         
-        try {
-            console.log('Starting restore for:', this.selectedItem);
-            
-            if (this.restoreAllMode) {
-                this.showToast('Manual Restore Required', 
-                    'Due to session limitations, please restore items individually using the manual restore option.', 
-                    'warning');
+        const items = this.restoreAllMode
+            ? this.backupItems.filter(item => item.restoreStatus === 'NotRestored')
+            : [this.selectedItem];
+        const failures = [];
+        
+        for (const item of items) {
+            try {
+                // One at a time, because Salesforce rejects overlapping saves.
+                // eslint-disable-next-line no-await-in-loop
+                await this.restoreOne(item.id);
+            } catch (error) {
+                failures.push(`${item.fullName}: ${this.getErrorMessage(error)}`);
+            }
+        }
+        
+        if (failures.length > 0) {
+            this.showToast(`${failures.length} of ${items.length} not restored`,
+                `${failures.join('; ')}. You can use Restore Manually instead.`, 'error');
+        } else {
+            this.showToast('Restored', `${items.length} component(s) restored to the saved source and API version.`, 'success');
+        }
+        
+        await this.refreshData();
+        this.isLoading = false;
+    }
+    
+    async restoreOne(backupItemId) {
+        const submission = await startRestore({ backupItemId });
+        if (!submission.requestId) {
+            throw new Error(submission.errors[backupItemId] || 'The restore could not be started');
+        }
+        for (let poll = 0; poll < MAX_POLLS; poll++) {
+            // eslint-disable-next-line no-await-in-loop
+            await wait(POLL_INTERVAL_MS);
+            // eslint-disable-next-line no-await-in-loop
+            const result = await checkRestore({
+                backupItemId,
+                containerId: submission.containerId,
+                requestId: submission.requestId
+            });
+            if (result) {
+                if (!result.success) {
+                    throw new Error(result.errorMessage);
+                }
                 return;
             }
-            
-            const data = await getManualRestoreData({ backupItemId: this.selectedItem.id });
-            console.log('Manual restore data:', data);
-            
+        }
+        throw new Error('Salesforce is taking longer than 5 minutes');
+    }
+    
+    async openManualRestore(row) {
+        this.isLoading = true;
+        try {
+            const data = await getManualRestoreData({ backupItemId: row.id });
             if (!data.success) {
                 this.showToast('Error', data.errorMessage || 'Failed to get restore data', 'error');
                 return;
             }
-            
             this.manualRestoreData = data;
             this.codeCopied = false;
             this.showManualRestoreModal = true;
-            
         } catch (error) {
-            console.error('Restore exception:', error);
             this.handleError(error);
         } finally {
             this.isLoading = false;
@@ -473,7 +533,10 @@ export default class BackupRestorePanel extends LightningElement {
     }
     
     handleError(error) {
-        console.error('BackupRestorePanel error:', JSON.stringify(error));
+        this.showToast('Error', this.getErrorMessage(error), 'error');
+    }
+    
+    getErrorMessage(error) {
         let message = 'An unknown error occurred';
         
         if (error?.body?.message) {
@@ -491,7 +554,7 @@ export default class BackupRestorePanel extends LightningElement {
             message = JSON.stringify(error.body);
         }
         
-        this.showToast('Error', message, 'error');
+        return message;
     }
     
     showToast(title, message, variant) {

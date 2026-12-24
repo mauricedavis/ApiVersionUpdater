@@ -35,7 +35,6 @@ public with sharing class AnalysisService {
         @AuraEnabled public Boolean isBlocking;
     }
     
-    @AuraEnabled
     public static AnalysisResultDto analyzeSnapshots(String requestJson) {
         AnalysisRequestDto request = (AnalysisRequestDto) JSON.deserialize(
             requestJson, 
@@ -306,7 +305,6 @@ public with sharing class AnalysisService {
         update scan;
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<FindingDto> getFindingsByScan(String scanId) {
         List<FindingDto> dtos = new List<FindingDto>();
         
@@ -326,7 +324,6 @@ public with sharing class AnalysisService {
         return dtos;
     }
     
-    @AuraEnabled(cacheable=true)
     public static Map<String, Integer> getFindingsSummary(String scanId) {
         Map<String, Integer> summary = new Map<String, Integer>();
         

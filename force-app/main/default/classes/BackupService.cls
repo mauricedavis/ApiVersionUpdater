@@ -28,7 +28,6 @@ public with sharing class BackupService {
         @AuraEnabled public Integer pendingCount;
     }
     
-    @AuraEnabled
     public static String createBackupForDeployment(String deploymentRunId) {
         DeploymentRun__c run = [
             SELECT Id, ChangePlan__c, BackupCreatedAt__c
@@ -37,7 +36,7 @@ public with sharing class BackupService {
         ];
         
         if (run.BackupCreatedAt__c != null) {
-            throw new AuraHandledException('Backup already exists for this deployment');
+            throw AccessService.error('Backup already exists for this deployment');
         }
         
         List<ChangeItem__c> changeItems = [
@@ -48,13 +47,12 @@ public with sharing class BackupService {
         ];
         
         if (changeItems.isEmpty()) {
-            throw new AuraHandledException('No eligible items to backup');
+            throw AccessService.error('No eligible items to backup');
         }
         
         return createBackupForItems(deploymentRunId, changeItems);
     }
     
-    @AuraEnabled
     public static String createBackupForSelectedItems(String deploymentRunId, List<String> selectedItemIds) {
         DeploymentRun__c run = [
             SELECT Id, ChangePlan__c, BackupCreatedAt__c
@@ -63,41 +61,74 @@ public with sharing class BackupService {
         ];
         
         if (run.BackupCreatedAt__c != null) {
-            throw new AuraHandledException('Backup already exists for this deployment');
+            throw AccessService.error('Backup already exists for this deployment');
         }
         
         if (selectedItemIds == null || selectedItemIds.isEmpty()) {
-            throw new AuraHandledException('No items selected for backup');
+            throw AccessService.error('No items selected for backup');
         }
         
         List<ChangeItem__c> changeItems = [
             SELECT Id, ArtifactType__c, FullName__c, CurrentApiVersion__c, Eligibility__c
             FROM ChangeItem__c
             WHERE Id IN :selectedItemIds
+            AND ChangePlan__c = :run.ChangePlan__c
         ];
         
         if (changeItems.isEmpty()) {
-            throw new AuraHandledException('No items found for backup');
+            throw AccessService.error('No items found for backup');
         }
         
         return createBackupForItems(deploymentRunId, changeItems);
     }
     
     private static String createBackupForItems(String deploymentRunId, List<ChangeItem__c> changeItems) {
-        List<BackupItem__c> backupItems = new List<BackupItem__c>();
+        Map<String, SourceCopy> sources = readSources(changeItems);
+        List<ContentVersion> files = new List<ContentVersion>();
         
         for (ChangeItem__c item : changeItems) {
-            BackupItem__c backupItem = new BackupItem__c(
-                DeploymentRun__c = deploymentRunId,
-                ArtifactType__c = item.ArtifactType__c,
-                FullName__c = item.FullName__c
-            );
-            backupItems.add(backupItem);
+            SourceCopy source = sources.get(ContainerDeployService.componentKey(item.ArtifactType__c, item.FullName__c));
+            // Deploying without a complete backup would leave nothing to restore.
+            if (source == null || String.isBlank(source.content)) {
+                throw AccessService.error('Could not back up ' + item.FullName__c + '. Nothing was deployed.');
+            }
+            files.add(new ContentVersion(
+                Title = item.FullName__c + '_body',
+                PathOnClient = item.FullName__c + getFileExtension(item.ArtifactType__c),
+                VersionData = Blob.valueOf(source.content),
+                Description = 'Backup of ' + item.ArtifactType__c + ': ' + item.FullName__c
+            ));
+            files.add(new ContentVersion(
+                Title = item.FullName__c + '_meta',
+                PathOnClient = item.FullName__c + '-meta.xml',
+                VersionData = Blob.valueOf(source.metadataXml),
+                Description = 'Metadata backup of ' + item.ArtifactType__c + ': ' + item.FullName__c
+            ));
+        }
+        insert files;
+        
+        Map<Id, Id> documentIdByVersion = new Map<Id, Id>();
+        for (ContentVersion file : [SELECT Id, ContentDocumentId FROM ContentVersion WHERE Id IN :files]) {
+            documentIdByVersion.put(file.Id, file.ContentDocumentId);
         }
         
+        List<BackupItem__c> backupItems = new List<BackupItem__c>();
+        for (Integer i = 0; i < changeItems.size(); i++) {
+            ChangeItem__c item = changeItems[i];
+            SourceCopy source = sources.get(ContainerDeployService.componentKey(item.ArtifactType__c, item.FullName__c));
+            backupItems.add(new BackupItem__c(
+                DeploymentRun__c = deploymentRunId,
+                ChangeItem__c = item.Id,
+                ArtifactType__c = item.ArtifactType__c,
+                FullName__c = item.FullName__c,
+                OriginalApiVersion__c = source.apiVersion,
+                ContentDocumentId__c = documentIdByVersion.get(files[i * 2].Id),
+                MetadataDocumentId__c = documentIdByVersion.get(files[i * 2 + 1].Id),
+                ContentHash__c = ContentService.computeHash(source.content),
+                BackupCreatedAt__c = Datetime.now()
+            ));
+        }
         insert backupItems;
-        
-        createBackupFiles(backupItems);
         
         DeploymentRun__c run = new DeploymentRun__c(Id = deploymentRunId);
         run.BackupCreatedAt__c = Datetime.now();
@@ -114,115 +145,48 @@ public with sharing class BackupService {
         return deploymentRunId;
     }
     
-    private static void createBackupFiles(List<BackupItem__c> backupItems) {
-        List<ContentVersion> contentVersions = new List<ContentVersion>();
+    private class SourceCopy {
+        String content;
+        String metadataXml;
+        Decimal apiVersion;
         
-        for (BackupItem__c item : backupItems) {
-            ContentResult result = fetchAndCreateContentVersion(item);
-            if (result.contentVersion != null) {
-                contentVersions.add(result.contentVersion);
-            }
-            if (result.metadataVersion != null) {
-                contentVersions.add(result.metadataVersion);
-            }
-        }
-        
-        if (!contentVersions.isEmpty()) {
-            insert contentVersions;
+        SourceCopy(String content, String metadataXml, Decimal apiVersion) {
+            this.content = content;
+            this.metadataXml = metadataXml;
+            this.apiVersion = apiVersion;
         }
     }
     
-    private class ContentResult {
-        ContentVersion contentVersion;
-        ContentVersion metadataVersion;
-        String contentHash;
-        String relatedTestClassesJson;
-    }
-    
-    private static ContentResult fetchAndCreateContentVersion(BackupItem__c item) {
-        ContentResult result = new ContentResult();
-        String content = '';
-        String metadataXml = '';
-        List<String> relatedTestClasses = new List<String>();
-        
-        switch on item.ArtifactType__c {
-            when 'ApexClass' {
-                List<ApexClass> classes = [
-                    SELECT Id, Name, Body, ApiVersion, Status
-                    FROM ApexClass 
-                    WHERE Name = :item.FullName__c
-                    LIMIT 1
-                ];
-                if (!classes.isEmpty()) {
-                    ApexClass cls = classes[0];
-                    content = cls.Body;
-                    metadataXml = generateApexClassMetadata(cls);
-                    relatedTestClasses = findRelatedTestClasses(cls.Name);
-                }
-            }
-            when 'ApexTrigger' {
-                List<ApexTrigger> triggers = [
-                    SELECT Id, Name, Body, ApiVersion, Status
-                    FROM ApexTrigger 
-                    WHERE Name = :item.FullName__c
-                    LIMIT 1
-                ];
-                if (!triggers.isEmpty()) {
-                    ApexTrigger trg = triggers[0];
-                    content = trg.Body;
-                    metadataXml = generateApexTriggerMetadata(trg);
-                }
-            }
-            when 'ApexPage' {
-                List<ApexPage> pages = [
-                    SELECT Id, Name, Markup, ApiVersion
-                    FROM ApexPage 
-                    WHERE Name = :item.FullName__c
-                    LIMIT 1
-                ];
-                if (!pages.isEmpty()) {
-                    ApexPage pg = pages[0];
-                    content = pg.Markup;
-                    metadataXml = generateApexPageMetadata(pg);
-                }
-            }
-            when 'ApexComponent' {
-                List<ApexComponent> components = [
-                    SELECT Id, Name, Markup, ApiVersion
-                    FROM ApexComponent 
-                    WHERE Name = :item.FullName__c
-                    LIMIT 1
-                ];
-                if (!components.isEmpty()) {
-                    ApexComponent cmp = components[0];
-                    content = cmp.Markup;
-                    metadataXml = generateApexComponentMetadata(cmp);
-                }
-            }
+    private static Map<String, SourceCopy> readSources(List<ChangeItem__c> changeItems) {
+        Set<String> names = new Set<String>();
+        Set<String> types = new Set<String>();
+        for (ChangeItem__c item : changeItems) {
+            names.add(item.FullName__c);
+            types.add(item.ArtifactType__c);
         }
         
-        if (String.isNotBlank(content)) {
-            result.contentVersion = new ContentVersion(
-                Title = item.FullName__c + '_body',
-                PathOnClient = item.FullName__c + getFileExtension(item.ArtifactType__c),
-                VersionData = Blob.valueOf(content),
-                Description = 'Backup of ' + item.ArtifactType__c + ': ' + item.FullName__c
-            );
-            result.contentHash = ContentService.computeHash(content);
+        Map<String, SourceCopy> sources = new Map<String, SourceCopy>();
+        if (types.contains('ApexClass')) {
+            for (ApexClass cls : [SELECT Name, Body, ApiVersion, Status FROM ApexClass WHERE Name IN :names AND NamespacePrefix = null]) {
+                sources.put(ContainerDeployService.componentKey('ApexClass', cls.Name), new SourceCopy(cls.Body, generateApexClassMetadata(cls), cls.ApiVersion));
+            }
         }
-        
-        if (String.isNotBlank(metadataXml)) {
-            result.metadataVersion = new ContentVersion(
-                Title = item.FullName__c + '_meta',
-                PathOnClient = item.FullName__c + '-meta.xml',
-                VersionData = Blob.valueOf(metadataXml),
-                Description = 'Metadata backup of ' + item.ArtifactType__c + ': ' + item.FullName__c
-            );
+        if (types.contains('ApexTrigger')) {
+            for (ApexTrigger trg : [SELECT Name, Body, ApiVersion, Status FROM ApexTrigger WHERE Name IN :names AND NamespacePrefix = null]) {
+                sources.put(ContainerDeployService.componentKey('ApexTrigger', trg.Name), new SourceCopy(trg.Body, generateApexTriggerMetadata(trg), trg.ApiVersion));
+            }
         }
-        
-        result.relatedTestClassesJson = JSON.serialize(relatedTestClasses);
-        
-        return result;
+        if (types.contains('ApexPage')) {
+            for (ApexPage pg : [SELECT Name, Markup, ApiVersion FROM ApexPage WHERE Name IN :names AND NamespacePrefix = null]) {
+                sources.put(ContainerDeployService.componentKey('ApexPage', pg.Name), new SourceCopy(pg.Markup, generateApexPageMetadata(pg), pg.ApiVersion));
+            }
+        }
+        if (types.contains('ApexComponent')) {
+            for (ApexComponent cmp : [SELECT Name, Markup, ApiVersion FROM ApexComponent WHERE Name IN :names AND NamespacePrefix = null]) {
+                sources.put(ContainerDeployService.componentKey('ApexComponent', cmp.Name), new SourceCopy(cmp.Markup, generateApexComponentMetadata(cmp), cmp.ApiVersion));
+            }
+        }
+        return sources;
     }
     
     private static String getFileExtension(String artifactType) {
@@ -267,28 +231,6 @@ public with sharing class BackupService {
                '</ApexComponent>';
     }
     
-    private static List<String> findRelatedTestClasses(String className) {
-        List<String> testClasses = new List<String>();
-        
-        String searchPattern = '%' + className + '%';
-        List<ApexClass> potentialTests = [
-            SELECT Name, Body
-            FROM ApexClass
-            WHERE Name LIKE :searchPattern
-            AND (Name LIKE '%Test%' OR Name LIKE '%_Test')
-            LIMIT 10
-        ];
-        
-        for (ApexClass testCls : potentialTests) {
-            if (testCls.Body != null && testCls.Body.containsIgnoreCase('@isTest')) {
-                testClasses.add(testCls.Name);
-            }
-        }
-        
-        return testClasses;
-    }
-    
-    @AuraEnabled(cacheable=true)
     public static BackupSummaryDto getBackupSummary(String deploymentRunId) {
         DeploymentRun__c run = [
             SELECT Id, BackupCreatedAt__c, BackupExpirationDate__c, 
@@ -318,12 +260,11 @@ public with sharing class BackupService {
         return summary;
     }
     
-    @AuraEnabled(cacheable=true)
     public static List<BackupItemDto> getBackupItems(String deploymentRunId) {
         List<BackupItemDto> items = new List<BackupItemDto>();
         
         List<BackupItem__c> backupItems = [
-            SELECT Id, DeploymentRun__c, ArtifactType__c, FullName__c, CreatedDate
+            SELECT Id, DeploymentRun__c, ArtifactType__c, FullName__c, OriginalApiVersion__c, CreatedDate
             FROM BackupItem__c
             WHERE DeploymentRun__c = :deploymentRunId
             ORDER BY FullName__c
@@ -342,6 +283,7 @@ public with sharing class BackupService {
             dto.deploymentRunId = item.DeploymentRun__c;
             dto.artifactType = item.ArtifactType__c;
             dto.fullName = item.FullName__c;
+            dto.originalApiVersion = item.OriginalApiVersion__c;
             dto.backupCreatedAt = item.CreatedDate;
             
             if (restoreEvents.containsKey(item.Id)) {
@@ -386,7 +328,6 @@ public with sharing class BackupService {
         return result;
     }
     
-    @AuraEnabled
     public static BackupSummaryDto getBackupSummaryByPlan(String planId) {
         List<DeploymentRun__c> runs = [
             SELECT Id, BackupCreatedAt__c, BackupExpirationDate__c, 
@@ -427,7 +368,6 @@ public with sharing class BackupService {
         return summary;
     }
     
-    @AuraEnabled
     public static List<BackupItemDto> getBackupItemsByPlan(String planId) {
         List<BackupItemDto> items = new List<BackupItemDto>();
         
@@ -445,7 +385,7 @@ public with sharing class BackupService {
         }
         
         List<BackupItem__c> backupItems = [
-            SELECT Id, DeploymentRun__c, ArtifactType__c, FullName__c, CreatedDate
+            SELECT Id, DeploymentRun__c, ArtifactType__c, FullName__c, OriginalApiVersion__c, CreatedDate
             FROM BackupItem__c
             WHERE DeploymentRun__c IN :runIds
             ORDER BY FullName__c
@@ -464,6 +404,7 @@ public with sharing class BackupService {
             dto.deploymentRunId = item.DeploymentRun__c;
             dto.artifactType = item.ArtifactType__c;
             dto.fullName = item.FullName__c;
+            dto.originalApiVersion = item.OriginalApiVersion__c;
             dto.backupCreatedAt = item.CreatedDate;
             
             if (restoreEvents.containsKey(item.Id)) {
@@ -479,100 +420,82 @@ public with sharing class BackupService {
         return items;
     }
     
-    @AuraEnabled
     public static String getBackupContent(String backupItemId) {
-        BackupItem__c item = [
-            SELECT FullName__c
-            FROM BackupItem__c
-            WHERE Id = :backupItemId
-        ];
-        
-        String titlePattern = item.FullName__c + '_body';
-        
-        List<ContentVersion> cvs = [
-            SELECT VersionData
-            FROM ContentVersion
-            WHERE Title = :titlePattern
-            AND IsLatest = true
-            ORDER BY CreatedDate DESC
-            LIMIT 1
-        ];
-        
-        if (cvs.isEmpty()) {
-            return '';
-        }
-        
-        return cvs[0].VersionData.toString();
+        BackupItem__c item = getBackupItem(backupItemId);
+        return readFile(item.ContentDocumentId__c, item.FullName__c + '_body');
     }
     
-    @AuraEnabled
     public static String getBackupMetadata(String backupItemId) {
-        BackupItem__c item = [
-            SELECT FullName__c
+        BackupItem__c item = getBackupItem(backupItemId);
+        return readFile(item.MetadataDocumentId__c, item.FullName__c + '_meta');
+    }
+    
+    /**
+     * Source for an automatic restore. It is written back to the org, so it must be the
+     * exact file this app saved: a file is never chosen by title, and its hash must match.
+     */
+    public static String getVerifiedContent(BackupItem__c item) {
+        if (String.isBlank(item.ContentDocumentId__c) || String.isBlank(item.ContentHash__c) || item.OriginalApiVersion__c == null) {
+            throw AccessService.error('This backup was made by an earlier version of the app and can only be restored manually.');
+        }
+        String content = readFile(item.ContentDocumentId__c, null);
+        if (String.isBlank(content)) {
+            throw AccessService.error('The backup file was deleted or is not shared with you.');
+        }
+        if (ContentService.computeHash(content) != item.ContentHash__c) {
+            throw AccessService.error('The backup file was changed after it was created, so it was not restored.');
+        }
+        return content;
+    }
+    
+    public static BackupItem__c getBackupItem(String backupItemId) {
+        return [
+            SELECT Id, ArtifactType__c, FullName__c, DeploymentRun__c, OriginalApiVersion__c,
+                   ContentDocumentId__c, MetadataDocumentId__c, ContentHash__c
             FROM BackupItem__c
             WHERE Id = :backupItemId
         ];
-        
-        String titlePattern = item.FullName__c + '_meta';
-        
-        List<ContentVersion> cvs = [
-            SELECT VersionData
-            FROM ContentVersion
-            WHERE Title = :titlePattern
-            AND IsLatest = true
-            ORDER BY CreatedDate DESC
-            LIMIT 1
-        ];
-        
-        if (cvs.isEmpty()) {
-            return '';
-        }
-        
-        return cvs[0].VersionData.toString();
     }
     
-    @AuraEnabled
+    // The title lookup is only for viewing backups made before file Ids were stored.
+    private static String readFile(String documentId, String legacyTitle) {
+        List<ContentVersion> files = String.isNotBlank(documentId)
+            ? [
+                SELECT VersionData FROM ContentVersion
+                WHERE ContentDocumentId = :documentId AND IsLatest = true
+            ]
+            : [
+                SELECT VersionData FROM ContentVersion
+                WHERE Title = :legacyTitle AND IsLatest = true
+                ORDER BY CreatedDate DESC LIMIT 1
+            ];
+        return files.isEmpty() ? '' : files[0].VersionData.toString();
+    }
+    
+    /** Deletes this run's files only. Files from earlier app versions have no stored Id and are kept. */
     public static void cleanupBackup(String deploymentRunId) {
         List<BackupItem__c> items = [
-            SELECT Id, FullName__c
+            SELECT Id, ContentDocumentId__c, MetadataDocumentId__c
             FROM BackupItem__c
             WHERE DeploymentRun__c = :deploymentRunId
         ];
         
-        Set<String> titlePatterns = new Set<String>();
+        Set<String> documentIds = new Set<String>();
         for (BackupItem__c item : items) {
-            titlePatterns.add(item.FullName__c + '_body');
-            titlePatterns.add(item.FullName__c + '_meta');
+            documentIds.add(item.ContentDocumentId__c);
+            documentIds.add(item.MetadataDocumentId__c);
         }
-        
-        if (!titlePatterns.isEmpty()) {
-            List<ContentVersion> versions = [
-                SELECT ContentDocumentId 
-                FROM ContentVersion 
-                WHERE Title IN :titlePatterns
-                AND IsLatest = true
-            ];
-            
-            Set<Id> documentIds = new Set<Id>();
-            for (ContentVersion cv : versions) {
-                documentIds.add(cv.ContentDocumentId);
-            }
-            
-            if (!documentIds.isEmpty()) {
-                List<ContentDocument> docs = [
-                    SELECT Id FROM ContentDocument WHERE Id IN :documentIds
-                ];
-                delete docs;
-            }
+        documentIds.remove(null);
+        if (!documentIds.isEmpty()) {
+            delete [SELECT Id FROM ContentDocument WHERE Id IN :documentIds];
         }
         
         delete items;
         
-        DeploymentRun__c run = new DeploymentRun__c(
+        update new DeploymentRun__c(
             Id = deploymentRunId,
             BackupCleanedUp__c = true
         );
-        update run;
         
         logAuditEvent('BackupCleanedUp', new Map<String, Object>{
             'deploymentRunId' => deploymentRunId,

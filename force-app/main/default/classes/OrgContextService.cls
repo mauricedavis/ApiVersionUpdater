@@ -14,7 +14,6 @@ public with sharing class OrgContextService {
         @AuraEnabled public Boolean isWriteModeEnabled;
     }
     
-    @AuraEnabled(cacheable=true)
     public static OrgContextDto getOrgContext() {
         OrgContextDto ctx = new OrgContextDto();
         
@@ -32,8 +31,8 @@ public with sharing class OrgContextService {
         ctx.apiVersion = getCurrentApiVersion();
         ctx.userId = UserInfo.getUserId();
         ctx.userName = UserInfo.getUserName();
-        ctx.hasAnalyzerAccess = checkAnalyzerAccess();
-        ctx.hasDeployerAccess = checkDeployerAccess();
+        ctx.hasAnalyzerAccess = AccessService.canAnalyze();
+        ctx.hasDeployerAccess = AccessService.canDeploy();
         ctx.isWriteModeEnabled = getWriteModeEnabled();
         
         return ctx;
@@ -41,26 +40,6 @@ public with sharing class OrgContextService {
     
     private static String getCurrentApiVersion() {
         return '65.0';
-    }
-    
-    private static Boolean checkAnalyzerAccess() {
-        return FeatureManagement.checkPermission('Analyzer') || 
-               checkDeployerAccess();
-    }
-    
-    private static Boolean checkDeployerAccess() {
-        return FeatureManagement.checkPermission('Deployer_Admin') ||
-               hasModifyMetadataPermission();
-    }
-    
-    private static Boolean hasModifyMetadataPermission() {
-        return [
-            SELECT Id 
-            FROM PermissionSetAssignment 
-            WHERE AssigneeId = :UserInfo.getUserId() 
-            AND PermissionSet.PermissionsModifyMetadata = true
-            LIMIT 1
-        ].size() > 0;
     }
     
     private static Boolean getWriteModeEnabled() {
@@ -78,11 +57,8 @@ public with sharing class OrgContextService {
         return events[0].EventType__c == 'WriteModeEnabled';
     }
     
-    @AuraEnabled
     public static void setWriteModeEnabled(Boolean enabled) {
-        if (!checkDeployerAccess()) {
-            throw new AuraHandledException('Insufficient permissions to change write mode');
-        }
+        AccessService.requireDeploy();
         
         AuditEvent__c event = new AuditEvent__c(
             EventType__c = enabled ? 'WriteModeEnabled' : 'WriteModeDisabled',

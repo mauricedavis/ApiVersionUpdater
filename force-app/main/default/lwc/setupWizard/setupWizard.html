@@ -28,7 +28,7 @@
                     <div class="progress-steps">
                         <div class={step1Class} data-step="1" onclick={handleGoToStep}>
                             <span class="step-number">1</span>
-                            <span class="step-label">Connected App</span>
+                            <span class="step-label">External Client App</span>
                         </div>
                         <div class="step-connector"></div>
                         <div class={step2Class} data-step="2" onclick={handleGoToStep}>
@@ -48,75 +48,33 @@
                     </div>
                 </div>
 
-                <!-- Step 1: Create Connected App -->
+                <!-- Step 1: Create External Client App -->
                 <template lwc:if={showStep1}>
                     <div class="step-content">
                         <h2 class="slds-text-heading_medium slds-m-bottom_small">
                             <lightning-icon icon-name="utility:connected_apps" size="small" class="slds-m-right_x-small"></lightning-icon>
-                            Step 1: Create Connected App
+                            Step 1: Create an External Client App
                         </h2>
-                        <p class="slds-text-body_regular slds-m-bottom_medium">
-                            A Connected App enables secure OAuth authentication for Tooling API access.
-                        </p>
-                        
+                        <p class="slds-text-body_regular slds-m-bottom_medium">The app signs in to this org as you, with OAuth, to reach the Tooling API.</p>
+
                         <div class="instruction-box">
                             <ol class="slds-list_ordered">
                                 <li class="slds-m-bottom_small">
-                                    <lightning-button 
-                                        label="Open App Manager in Setup" 
+                                    <lightning-button
+                                        label="Open Setup"
                                         icon-name="utility:new_window"
-                                        data-url={appManagerUrl}
+                                        data-url={setupHomeUrl}
                                         onclick={handleOpenSetup}
                                         variant="brand">
                                     </lightning-button>
-                                    <p class="slds-text-body_small slds-text-color_weak slds-m-top_xx-small">
-                                        <em>Note: Go to Setup → App Manager (not "Manage Connected Apps")</em>
-                                    </p>
                                 </li>
-                                <li class="slds-m-bottom_small">Click <strong>New Connected App</strong> button in the top-right corner</li>
-                                <li class="slds-m-bottom_small">
-                                    Fill in Basic Information:
-                                    <ul class="slds-list_dotted slds-m-left_medium slds-m-top_x-small">
-                                        <li>Connected App Name: <code class="code-inline">API Version Updater</code>
-                                            <lightning-button-icon 
-                                                icon-name="utility:copy" 
-                                                alternative-text="Copy"
-                                                data-text="API Version Updater"
-                                                onclick={handleCopyText}
-                                                size="x-small"
-                                                class="slds-m-left_xx-small">
-                                            </lightning-button-icon>
-                                        </li>
-                                        <li>API Name: <code class="code-inline">API_Version_Updater</code></li>
-                                        <li>Contact Email: Your email address</li>
-                                    </ul>
-                                </li>
-                                <li class="slds-m-bottom_small">
-                                    Enable OAuth Settings:
-                                    <ul class="slds-list_dotted slds-m-left_medium slds-m-top_x-small">
-                                        <li>Check <strong>Enable OAuth Settings</strong></li>
-                                        <li>Callback URL: <code class="code-inline">{callbackUrl}</code>
-                                            <lightning-button-icon 
-                                                icon-name="utility:copy" 
-                                                alternative-text="Copy"
-                                                data-text={callbackUrl}
-                                                onclick={handleCopyText}
-                                                size="x-small"
-                                                class="slds-m-left_xx-small">
-                                            </lightning-button-icon>
-                                        </li>
-                                        <li>Selected OAuth Scopes:
-                                            <ul class="slds-list_dotted slds-m-left_medium">
-                                                <li>Access the Tooling API (api)</li>
-                                                <li>Manage user data via APIs (api)</li>
-                                                <li>Perform requests at any time (refresh_token, offline_access)</li>
-                                            </ul>
-                                        </li>
-                                    </ul>
-                                </li>
-                                <li class="slds-m-bottom_small">Check <strong>Enable for Device Flow</strong> (recommended)</li>
-                                <li class="slds-m-bottom_small">Click <strong>Save</strong></li>
-                                <li class="slds-m-bottom_small">After saving, copy the <strong>Consumer Key</strong> and <strong>Consumer Secret</strong> for the next step</li>
+                                <li class="slds-m-bottom_small">Search Quick Find for <strong>External Client App Manager</strong> and click <strong>New External Client App</strong></li>
+                                <li class="slds-m-bottom_small">Name it <code class="code-inline">API Version Updater</code>, enter your email address, and set Distribution State to <strong>Local</strong></li>
+                                <li class="slds-m-bottom_small">Under API (Enable OAuth Settings), check <strong>Enable OAuth</strong></li>
+                                <li class="slds-m-bottom_small">For the Callback URL, enter <code class="code-inline">https://login.salesforce.com</code> for now. Step 2 gives you the real one</li>
+                                <li class="slds-m-bottom_small">Add only these OAuth scopes: <strong>Manage user data via APIs (api)</strong> and <strong>Perform requests at any time (refresh_token, offline_access)</strong></li>
+                                <li class="slds-m-bottom_small">Keep <strong>Require Proof Key for Code Exchange (PKCE)</strong> on, and leave every other flow off</li>
+                                <li class="slds-m-bottom_small">Click <strong>Create</strong>, then open the app's OAuth settings and copy the <strong>Consumer Key</strong> and <strong>Consumer Secret</strong></li>
                             </ol>
                         </div>
 
@@ -132,62 +90,66 @@
                     <div class="step-content">
                         <h2 class="slds-text-heading_medium slds-m-bottom_small">
                             <lightning-icon icon-name="utility:key" size="small" class="slds-m-right_x-small"></lightning-icon>
-                            Step 2: Configure Named Credential
+                            Step 2: Configure the Named Credential
                         </h2>
-                        <p class="slds-text-body_regular slds-m-bottom_medium">
-                            Configure the Named Credential to connect to your org's Tooling API.
-                        </p>
-                        
-                        <div class="instruction-box">
-                            <h3 class="slds-text-heading_small slds-m-bottom_small">2a. Configure External Credential</h3>
-                            <ol class="slds-list_ordered">
-                                <li class="slds-m-bottom_small">
-                                    <lightning-button 
-                                        label="Open External Credentials in Setup" 
-                                        icon-name="utility:new_window"
-                                        data-url={externalCredentialsUrl}
-                                        onclick={handleOpenSetup}
-                                        variant="brand">
-                                    </lightning-button>
-                                </li>
-                                <li class="slds-m-bottom_small">Find <strong>API Version Updater</strong> and click to edit</li>
-                                <li class="slds-m-bottom_small">
-                                    Under Authentication Protocol, configure OAuth 2.0:
-                                    <ul class="slds-list_dotted slds-m-left_medium slds-m-top_x-small">
-                                        <li>Authentication Protocol: <strong>OAuth 2.0</strong></li>
-                                        <li>Authentication Flow Type: <strong>Browser Flow</strong></li>
-                                        <li>Identity Provider URL: <code class="code-inline">{orgDomain}</code></li>
-                                        <li>Scope: <code class="code-inline">api refresh_token</code></li>
-                                    </ul>
-                                </li>
-                                <li class="slds-m-bottom_small">Add the Consumer Key and Consumer Secret from your Connected App</li>
-                                <li class="slds-m-bottom_small">Click <strong>Save</strong></li>
-                            </ol>
+                        <p class="slds-text-body_regular slds-m-bottom_medium">The names below must match exactly, because the app looks them up.</p>
 
-                            <h3 class="slds-text-heading_small slds-m-bottom_small slds-m-top_medium">2b. Configure Named Credential URL</h3>
+                        <div class="instruction-box">
+                            <h3 class="slds-text-heading_small slds-m-bottom_small">2a. External Auth Identity Provider</h3>
                             <ol class="slds-list_ordered">
                                 <li class="slds-m-bottom_small">
-                                    <lightning-button 
-                                        label="Open Named Credentials in Setup" 
+                                    <lightning-button
+                                        label="Open Named Credentials in Setup"
                                         icon-name="utility:new_window"
                                         data-url={namedCredentialsUrl}
                                         onclick={handleOpenSetup}
                                         variant="brand">
                                     </lightning-button>
                                 </li>
-                                <li class="slds-m-bottom_small">Find <strong>API Version Updater Tooling API</strong> and click to edit</li>
-                                <li class="slds-m-bottom_small">
-                                    Set the URL to your org domain: <code class="code-inline">{orgDomain}</code>
-                                    <lightning-button-icon 
-                                        icon-name="utility:copy" 
+                                <li class="slds-m-bottom_small">Open the <strong>External Auth Identity Providers</strong> tab and click <strong>New</strong></li>
+                                <li class="slds-m-bottom_small">Choose OAuth 2.0 with the Authorization Code (Browser Flow) type, and enter the Consumer Key and Consumer Secret</li>
+                                <li class="slds-m-bottom_small">Authorize Endpoint URL: <code class="code-inline">{authorizeUrl}</code>
+                                    <lightning-button-icon
+                                        icon-name="utility:copy"
+                                        alternative-text="Copy"
+                                        data-text={authorizeUrl}
+                                        onclick={handleCopyText}
+                                        size="x-small"
+                                        class="slds-m-left_xx-small">
+                                    </lightning-button-icon></li>
+                                <li class="slds-m-bottom_small">Token Endpoint URL: <code class="code-inline">{tokenUrl}</code>
+                                    <lightning-button-icon
+                                        icon-name="utility:copy"
+                                        alternative-text="Copy"
+                                        data-text={tokenUrl}
+                                        onclick={handleCopyText}
+                                        size="x-small"
+                                        class="slds-m-left_xx-small">
+                                    </lightning-button-icon></li>
+                                <li class="slds-m-bottom_small">Turn on <strong>PKCE</strong> and save</li>
+                                <li class="slds-m-bottom_small">Copy the <strong>Callback URL</strong> it shows, and replace the temporary one in your External Client App</li>
+                            </ol>
+                            <h3 class="slds-text-heading_small slds-m-bottom_small slds-m-top_medium">2b. External Credential</h3>
+                            <ol class="slds-list_ordered">
+                                <li class="slds-m-bottom_small">On the <strong>External Credentials</strong> tab, click <strong>New</strong>. Use the name <code class="code-inline">API_Version_Updater</code></li>
+                                <li class="slds-m-bottom_small">Choose OAuth 2.0, Browser Flow, and the identity provider from step 2a</li>
+                                <li class="slds-m-bottom_small">Set the scope to <code class="code-inline">api refresh_token</code> and save</li>
+                                <li class="slds-m-bottom_small">Add a principal named <code class="code-inline">API_Version_Updater_User</code> with the identity type <strong>Per User Principal</strong></li>
+                            </ol>
+                            <h3 class="slds-text-heading_small slds-m-bottom_small slds-m-top_medium">2c. Named Credential</h3>
+                            <ol class="slds-list_ordered">
+                                <li class="slds-m-bottom_small">On the <strong>Named Credentials</strong> tab, click <strong>New</strong></li>
+                                <li class="slds-m-bottom_small">The name must be exactly <code class="code-inline">API_Version_Updater_Tooling</code></li>
+                                <li class="slds-m-bottom_small">URL: <code class="code-inline">{orgDomain}</code>
+                                    <lightning-button-icon
+                                        icon-name="utility:copy"
                                         alternative-text="Copy"
                                         data-text={orgDomain}
                                         onclick={handleCopyText}
                                         size="x-small"
                                         class="slds-m-left_xx-small">
-                                    </lightning-button-icon>
-                                </li>
-                                <li class="slds-m-bottom_small">Click <strong>Save</strong></li>
+                                    </lightning-button-icon></li>
+                                <li class="slds-m-bottom_small">Select the External Credential from step 2b, keep <strong>Generate Authorization Header</strong> on, and save</li>
                             </ol>
                         </div>
 
@@ -206,35 +168,32 @@
                             <lightning-icon icon-name="utility:identity" size="small" class="slds-m-right_x-small"></lightning-icon>
                             Step 3: Authenticate Your User
                         </h2>
-                        <p class="slds-text-body_regular slds-m-bottom_medium">
-                            Each user needs to authenticate once with the Named Credential.
-                        </p>
-                        
+                        <p class="slds-text-body_regular slds-m-bottom_medium">Each person who deploys does this once. The app then works with that person's own Salesforce permissions.</p>
+
                         <div class="instruction-box">
                             <ol class="slds-list_ordered">
                                 <li class="slds-m-bottom_small">
-                                    <lightning-button 
-                                        label="Open Permission Sets in Setup" 
+                                    <lightning-button
+                                        label="Open Permission Sets in Setup"
                                         icon-name="utility:new_window"
                                         data-url={permissionSetsUrl}
                                         onclick={handleOpenSetup}
                                         variant="brand">
                                     </lightning-button>
                                 </li>
-                                <li class="slds-m-bottom_small">Find and click <strong>API Version Updater API Access</strong></li>
-                                <li class="slds-m-bottom_small">Click <strong>Manage Assignments</strong> and assign it to yourself (and other users who need access)</li>
+                                <li class="slds-m-bottom_small">Open <strong>API Version Updater API Access</strong>, then <strong>External Credential Principal Access</strong>, and add the principal from step 2b</li>
+                                <li class="slds-m-bottom_small">In the same permission set, open Object Settings and give <strong>User External Credentials</strong> read, create, edit and delete access</li>
+                                <li class="slds-m-bottom_small">Assign the permission set only to people who deploy API version changes</li>
                                 <li class="slds-m-bottom_small">
-                                    <lightning-button 
-                                        label="Open External Credentials in Setup" 
+                                    <lightning-button
+                                        label="Open Personal Settings"
                                         icon-name="utility:new_window"
-                                        data-url={externalCredentialsUrl}
+                                        data-url={personalSettingsUrl}
                                         onclick={handleOpenSetup}
                                         variant="brand">
                                     </lightning-button>
                                 </li>
-                                <li class="slds-m-bottom_small">Click <strong>API Version Updater</strong></li>
-                                <li class="slds-m-bottom_small">Under <strong>User External Credentials</strong>, click your username or <strong>New</strong></li>
-                                <li class="slds-m-bottom_small">Click <strong>Authenticate</strong> and complete the OAuth flow in the popup</li>
+                                <li class="slds-m-bottom_small">Open <strong>External Credentials</strong>, find API Version Updater, click <strong>Allow Access</strong> and sign in</li>
                             </ol>
                         </div>
 

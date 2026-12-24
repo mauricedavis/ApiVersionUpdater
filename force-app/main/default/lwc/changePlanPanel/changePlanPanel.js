@@ -3,12 +3,21 @@ import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import getDeploymentRunDetails from '@salesforce/apex/ApiVersionUpdaterController.getDeploymentRunDetails';
 import getDeploymentErrorsForPlan from '@salesforce/apex/ApiVersionUpdaterController.getDeploymentErrorsForPlan';
 import resetPlanForRetry from '@salesforce/apex/ApiVersionUpdaterController.resetPlanForRetry';
-import analyzeClassForRefactor from '@salesforce/apex/ApiVersionUpdaterController.analyzeClassForRefactor';
 import previewRefactor from '@salesforce/apex/ApiVersionUpdaterController.previewRefactor';
-import applyRefactor from '@salesforce/apex/ApiVersionUpdaterController.applyRefactor';
 import cleanupOrphanedContainers from '@salesforce/apex/ApiVersionUpdaterController.cleanupOrphanedContainers';
 import markItemsAsManuallyDeployed from '@salesforce/apex/ApiVersionUpdaterController.markItemsAsManuallyDeployed';
-import validateSelectedItems from '@salesforce/apex/ApiVersionUpdaterController.validateSelectedItems';
+import startValidation from '@salesforce/apex/ApiVersionUpdaterController.startValidation';
+import checkValidation from '@salesforce/apex/ApiVersionUpdaterController.checkValidation';
+
+// Matches ContainerDeployService.MAX_COMPONENTS.
+const VALIDATION_GROUP_SIZE = 20;
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLLS = 150;
+
+const wait = (ms) => new Promise((resolve) => {
+    // eslint-disable-next-line @lwc/lwc/no-async-operation
+    setTimeout(resolve, ms);
+});
 
 export default class ChangePlanPanel extends LightningElement {
     @api changePlan = {};
@@ -28,7 +37,6 @@ export default class ChangePlanPanel extends LightningElement {
     @track selectedFixOption = null;
     @track refactorPreview = null;
     @track isLoadingPreview = false;
-    @track isApplyingFix = false;
     @track showRefactorModal = false;
     @track selectedComponentForFix = null;
     @track showDeployConfirmation = false;
@@ -494,64 +502,11 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
         }
     }
 
-    async handleApplyFix() {
-        if (!this.selectedComponentForFix || !this.selectedFixOption) {
-            return;
-        }
-        
-        this.isApplyingFix = true;
-        
-        try {
-            const result = await applyRefactor({ 
-                className: this.selectedComponentForFix, 
-                fixOption: this.selectedFixOption 
-            });
-            
-            if (result.success) {
-                this.dispatchEvent(new ShowToastEvent({
-                    title: 'Success',
-                    message: `Code fix applied to ${this.selectedComponentForFix}. ${result.message}`,
-                    variant: 'success'
-                }));
-                
-                this.showRefactorModal = false;
-                this.refactorPreview = null;
-                this.selectedFixOption = null;
-                
-                this.dispatchEvent(new CustomEvent('coderefactored', {
-                    detail: {
-                        className: this.selectedComponentForFix,
-                        fixOption: this.selectedFixOption,
-                        deploymentId: result.deploymentId
-                    }
-                }));
-            } else {
-                this.dispatchEvent(new ShowToastEvent({
-                    title: 'Error',
-                    message: result.message,
-                    variant: 'error'
-                }));
-            }
-        } catch (error) {
-            this.dispatchEvent(new ShowToastEvent({
-                title: 'Error',
-                message: error.body?.message || error.message || 'Failed to apply fix',
-                variant: 'error'
-            }));
-        } finally {
-            this.isApplyingFix = false;
-        }
-    }
-
     handleCloseRefactorModal() {
         this.showRefactorModal = false;
         this.refactorPreview = null;
         this.selectedFixOption = null;
         this.selectedComponentForFix = null;
-    }
-
-    get applyButtonLabel() {
-        return this.isApplyingFix ? 'Applying Fix...' : 'Apply Fix to Code';
     }
 
     get fixOptionLabel() {
@@ -1142,18 +1097,9 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
         this.isValidating = true;
         this.deploymentError = null;
         
-        console.log('handleValidate starting with selectedItemIds:', this.selectedItemIds);
-        
         try {
-            const result = await validateSelectedItems({
-                planId: this.changePlan.id,
-                selectedItemIds: this.selectedItemIds
-            });
-            
-            console.log('Validation result:', result);
-            
-            const validatedIds = result.validatedIds || [];
-            const errors = result.errors || {};
+            const result = await this.validateItems(this.selectedItemIds);
+            const { validatedIds, errors } = result;
             
             this.validationResults = {
                 validatedIds: validatedIds,
@@ -1212,6 +1158,51 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
         } finally {
             this.isValidating = false;
         }
+    }
+
+    // Salesforce compiles in the background, so each group is started and then polled.
+    async validateItems(itemIds) {
+        const planId = this.changePlan.id;
+        const validatedIds = [];
+        const errors = {};
+        
+        /* eslint-disable no-await-in-loop */
+        for (let start = 0; start < itemIds.length; start += VALIDATION_GROUP_SIZE) {
+            const submission = await startValidation({
+                planId,
+                selectedItemIds: itemIds.slice(start, start + VALIDATION_GROUP_SIZE)
+            });
+            Object.assign(errors, submission.errors);
+            // Already at the target version, so there is nothing to compile.
+            validatedIds.push(...submission.skippedKeys);
+            
+            if (submission.requestId) {
+                const groupErrors = await this.waitForValidation(planId, submission);
+                Object.assign(errors, groupErrors);
+                validatedIds.push(...submission.submittedKeys.filter(id => !groupErrors[id]));
+            }
+        }
+        /* eslint-enable no-await-in-loop */
+        
+        return { validatedIds, errors, message: `${validatedIds.length} component(s) validated` };
+    }
+    
+    async waitForValidation(planId, submission) {
+        for (let poll = 0; poll < MAX_POLLS; poll++) {
+            // eslint-disable-next-line no-await-in-loop
+            await wait(POLL_INTERVAL_MS);
+            // eslint-disable-next-line no-await-in-loop
+            const status = await checkValidation({
+                planId,
+                containerId: submission.containerId,
+                requestId: submission.requestId,
+                itemIds: submission.submittedKeys
+            });
+            if (status.isFinished) {
+                return status.errors;
+            }
+        }
+        throw new Error('Salesforce is taking longer than 5 minutes to validate. Please try again later.');
     }
 
     handleDeployClick() {

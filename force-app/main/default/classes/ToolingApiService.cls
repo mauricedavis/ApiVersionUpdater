@@ -1,9 +1,24 @@
+/**
+ * The only class that calls the Tooling API. Every request goes through the Named
+ * Credential, so no session ID is ever read or sent by this application.
+ */
 public with sharing class ToolingApiService {
     
     public class ToolingApiException extends Exception {}
     
     private static final String NAMED_CREDENTIAL_NAME = 'API_Version_Updater_Tooling';
-    private static final String API_VERSION = 'v65.0';
+    private static final Decimal MINIMUM_ENDPOINT_VERSION = 65.0;
+    private static final Integer SHORT_TIMEOUT_MS = 10000;
+    private static final Integer LONG_TIMEOUT_MS = 60000;
+    private static final Pattern SALESFORCE_ID = Pattern.compile('[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?');
+    private static final Map<String, String> MEMBER_TYPES = new Map<String, String>{
+        'ApexClass' => 'ApexClassMember',
+        'ApexTrigger' => 'ApexTriggerMember',
+        'ApexPage' => 'ApexPageMember',
+        'ApexComponent' => 'ApexComponentMember'
+    };
+    
+    private static Decimal endpointVersion = MINIMUM_ENDPOINT_VERSION;
     
     public class ApiResponse {
         public Integer statusCode;
@@ -14,355 +29,205 @@ public with sharing class ToolingApiService {
         public ApiResponse(HttpResponse res) {
             this.statusCode = res.getStatusCode();
             this.body = res.getBody();
-            this.isSuccess = res.getStatusCode() >= 200 && res.getStatusCode() < 300;
-            
+            this.isSuccess = this.statusCode >= 200 && this.statusCode < 300;
             if (!this.isSuccess) {
-                this.errorMessage = parseErrorMessage(res.getBody());
+                this.errorMessage = parseErrorMessage(this.body, this.statusCode);
             }
         }
         
-        private String parseErrorMessage(String responseBody) {
-            try {
-                Object parsed = JSON.deserializeUntyped(responseBody);
-                if (parsed instanceof List<Object>) {
-                    List<Object> errors = (List<Object>) parsed;
-                    if (!errors.isEmpty()) {
-                        Map<String, Object> firstError = (Map<String, Object>) errors[0];
-                        if (firstError.containsKey('message')) {
-                            return (String) firstError.get('message');
-                        }
-                    }
-                } else if (parsed instanceof Map<String, Object>) {
-                    Map<String, Object> errorMap = (Map<String, Object>) parsed;
-                    if (errorMap.containsKey('message')) {
-                        return (String) errorMap.get('message');
-                    }
-                }
-            } catch (Exception e) {
-                // Fall through
-            }
-            return responseBody;
+        public Map<String, Object> asMap() {
+            return (Map<String, Object>) JSON.deserializeUntyped(body);
         }
     }
     
     public class SetupStatus {
-        @AuraEnabled public Boolean isConfigured;
-        @AuraEnabled public Boolean hasNamedCredential;
-        @AuraEnabled public Boolean hasExternalCredential;
-        @AuraEnabled public Boolean hasUserAuthenticated;
+        @AuraEnabled public Boolean isConfigured = false;
+        @AuraEnabled public Boolean hasNamedCredential = false;
+        @AuraEnabled public Boolean hasUserAuthenticated = false;
         @AuraEnabled public String setupMessage;
-        @AuraEnabled public List<String> missingSteps;
-        
-        public SetupStatus() {
-            this.isConfigured = false;
-            this.hasNamedCredential = false;
-            this.hasExternalCredential = false;
-            this.hasUserAuthenticated = false;
-            this.missingSteps = new List<String>();
-        }
+        @AuraEnabled public List<String> missingSteps = new List<String>();
+        @AuraEnabled public String orgDomainUrl;
     }
     
-    @AuraEnabled(cacheable=true)
+    // Not cacheable: the setup wizard calls this again after the user authenticates.
+    @AuraEnabled
     public static SetupStatus checkSetupStatus() {
+        AccessService.requireView();
+        
         SetupStatus status = new SetupStatus();
+        status.orgDomainUrl = URL.getOrgDomainUrl().toExternalForm();
+        status.hasNamedCredential = ![
+            SELECT Id FROM NamedCredential WHERE DeveloperName = :NAMED_CREDENTIAL_NAME LIMIT 1
+        ].isEmpty();
         
-        // Check if Named Credential exists by attempting to query it
-        try {
-            List<NamedCredential> namedCreds = [
-                SELECT Id, DeveloperName, Endpoint 
-                FROM NamedCredential 
-                WHERE DeveloperName = :NAMED_CREDENTIAL_NAME
-                LIMIT 1
-            ];
-            status.hasNamedCredential = !namedCreds.isEmpty();
-        } catch (Exception e) {
-            status.hasNamedCredential = false;
-        }
-        
-        // We can't query ExternalCredential directly via SOQL
-        // Instead, we'll check if the Named Credential exists and if auth works
-        // The External Credential is assumed to exist if Named Credential is configured
-        status.hasExternalCredential = status.hasNamedCredential;
-        
-        // Check if current user has authenticated (test with a simple API call)
         if (status.hasNamedCredential) {
-            status.hasUserAuthenticated = testUserAuthentication();
+            status.hasUserAuthenticated = canReachToolingApi();
+        } else {
+            status.missingSteps.add('Create the External Client App, External Credential and Named Credential');
         }
-        
-        // Build missing steps
-        if (!status.hasNamedCredential) {
-            status.missingSteps.add('Create Connected App and configure Named Credential');
-        }
-        if (status.hasNamedCredential && !status.hasUserAuthenticated) {
-            status.missingSteps.add('Authenticate your user with the Named Credential');
+        if (!status.hasUserAuthenticated) {
+            status.missingSteps.add('Authenticate your user with the External Credential');
         }
         
         status.isConfigured = status.hasNamedCredential && status.hasUserAuthenticated;
-        
-        if (status.isConfigured) {
-            status.setupMessage = 'API Version Updater is fully configured and ready to use.';
-        } else if (status.missingSteps.isEmpty()) {
-            status.setupMessage = 'Setup verification in progress...';
-        } else {
-            status.setupMessage = 'Setup required: ' + status.missingSteps.size() + ' step(s) remaining.';
-        }
-        
+        status.setupMessage = status.isConfigured
+            ? 'API Version Updater is fully configured and ready to use.'
+            : 'Setup required: ' + status.missingSteps.size() + ' step(s) remaining.';
         return status;
     }
     
-    private static Boolean testUserAuthentication() {
+    private static Boolean canReachToolingApi() {
         try {
-            HttpRequest req = new HttpRequest();
-            req.setEndpoint('callout:' + NAMED_CREDENTIAL_NAME + '/services/data/' + API_VERSION + '/tooling/');
-            req.setMethod('GET');
-            req.setHeader('Content-Type', 'application/json');
-            req.setTimeout(10000);
-            
-            Http http = new Http();
-            HttpResponse res = http.send(req);
-            
-            return res.getStatusCode() == 200;
-        } catch (Exception e) {
-            System.debug('Authentication test failed: ' + e.getMessage());
+            return send('GET', toolingPath() + '/', null, SHORT_TIMEOUT_MS).isSuccess;
+        } catch (CalloutException e) {
+            // Thrown when the user has not authenticated or lacks access to the credential.
             return false;
         }
     }
     
-    public static String getToolingEndpoint() {
-        return 'callout:' + NAMED_CREDENTIAL_NAME + '/services/data/' + API_VERSION + '/tooling';
-    }
-    
-    public static ApiResponse doGet(String path) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(getToolingEndpoint() + path);
-        req.setMethod('GET');
-        req.setHeader('Content-Type', 'application/json');
-        req.setTimeout(120000);
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        System.debug('ToolingAPI GET ' + path + ' -> ' + res.getStatusCode());
-        
-        return new ApiResponse(res);
-    }
-    
-    public static ApiResponse doPost(String path, Object body) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(getToolingEndpoint() + path);
-        req.setMethod('POST');
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(body));
-        req.setTimeout(120000);
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        System.debug('ToolingAPI POST ' + path + ' -> ' + res.getStatusCode());
-        
-        return new ApiResponse(res);
-    }
-    
-    public static ApiResponse doPatch(String path, Object body) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(getToolingEndpoint() + path);
-        req.setMethod('PATCH');
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(body));
-        req.setTimeout(120000);
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        System.debug('ToolingAPI PATCH ' + path + ' -> ' + res.getStatusCode());
-        
-        return new ApiResponse(res);
-    }
-    
-    public static ApiResponse doDelete(String path) {
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(getToolingEndpoint() + path);
-        req.setMethod('DELETE');
-        req.setHeader('Content-Type', 'application/json');
-        req.setTimeout(120000);
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        System.debug('ToolingAPI DELETE ' + path + ' -> ' + res.getStatusCode());
-        
-        return new ApiResponse(res);
-    }
-    
-    public static ApiResponse doQuery(String soql) {
-        String encodedQuery = EncodingUtil.urlEncode(soql, 'UTF-8');
-        return doGet('/query/?q=' + encodedQuery);
-    }
-    
-    // Convenience methods for common operations
-    
-    public static String createMetadataContainer(String containerName) {
-        Map<String, Object> container = new Map<String, Object>{
-            'Name' => containerName
-        };
-        
-        ApiResponse res = doPost('/sobjects/MetadataContainer', container);
-        
-        if (res.isSuccess) {
-            Map<String, Object> result = (Map<String, Object>) JSON.deserializeUntyped(res.body);
-            return (String) result.get('id');
-        }
-        
-        throw new ToolingApiException('Failed to create metadata container: ' + res.errorMessage);
-    }
-    
-    public static String deployContainer(String containerId, Boolean isCheckOnly, Boolean runTests) {
-        Map<String, Object> asyncRequest = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'IsCheckOnly' => isCheckOnly,
-            'IsRunTests' => runTests
-        };
-        
-        ApiResponse res = doPost('/sobjects/ContainerAsyncRequest', asyncRequest);
-        
-        if (res.isSuccess) {
-            Map<String, Object> result = (Map<String, Object>) JSON.deserializeUntyped(res.body);
-            return (String) result.get('id');
-        }
-        
-        throw new ToolingApiException('Failed to deploy container: ' + res.errorMessage);
-    }
-    
-    public static Map<String, Object> getContainerAsyncRequestStatus(String asyncRequestId) {
-        ApiResponse res = doGet('/sobjects/ContainerAsyncRequest/' + asyncRequestId);
-        
-        if (res.isSuccess) {
-            return (Map<String, Object>) JSON.deserializeUntyped(res.body);
-        }
-        
-        throw new ToolingApiException('Failed to get container status: ' + res.errorMessage);
-    }
-    
-    public static void addClassMember(String containerId, String contentEntityId, String body, Map<String, Object> metadata) {
-        Map<String, Object> member = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'ContentEntityId' => contentEntityId,
-            'Body' => body,
-            'Metadata' => metadata
-        };
-        
-        ApiResponse res = doPost('/sobjects/ApexClassMember', member);
-        
-        if (!res.isSuccess) {
-            throw new ToolingApiException('Failed to add class member: ' + res.errorMessage);
-        }
-    }
-    
-    public static void addTriggerMember(String containerId, String contentEntityId, String body, Map<String, Object> metadata) {
-        Map<String, Object> member = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'ContentEntityId' => contentEntityId,
-            'Body' => body,
-            'Metadata' => metadata
-        };
-        
-        ApiResponse res = doPost('/sobjects/ApexTriggerMember', member);
-        
-        if (!res.isSuccess) {
-            throw new ToolingApiException('Failed to add trigger member: ' + res.errorMessage);
-        }
-    }
-    
-    public static void addPageMember(String containerId, String contentEntityId, String markup, Map<String, Object> metadata) {
-        Map<String, Object> member = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'ContentEntityId' => contentEntityId,
-            'Markup' => markup,
-            'Metadata' => metadata
-        };
-        
-        ApiResponse res = doPost('/sobjects/ApexPageMember', member);
-        
-        if (!res.isSuccess) {
-            throw new ToolingApiException('Failed to add page member: ' + res.errorMessage);
-        }
-    }
-    
-    public static void addComponentMember(String containerId, String contentEntityId, String markup, Map<String, Object> metadata) {
-        Map<String, Object> member = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'ContentEntityId' => contentEntityId,
-            'Markup' => markup,
-            'Metadata' => metadata
-        };
-        
-        ApiResponse res = doPost('/sobjects/ApexComponentMember', member);
-        
-        if (!res.isSuccess) {
-            throw new ToolingApiException('Failed to add component member: ' + res.errorMessage);
-        }
-    }
-    
-    public static String pollForCompletion(String asyncRequestId, Integer maxAttempts) {
-        Integer attempt = 0;
-        String status = 'Queued';
-        
-        while (attempt < maxAttempts && (status == 'Queued' || status == 'Pending')) {
-            Map<String, Object> result = getContainerAsyncRequestStatus(asyncRequestId);
-            status = (String) result.get('State');
-            
-            if (status == 'Completed' || status == 'Failed' || status == 'Error') {
-                return status;
-            }
-            
-            attempt++;
-        }
-        
-        return status;
-    }
-    
-    public static String getContainerErrorDetails(String asyncRequestId) {
+    /** Highest API version this org supports, or null when the credential is not usable yet. */
+    public static Decimal getLatestApiVersion() {
         try {
-            Map<String, Object> result = getContainerAsyncRequestStatus(asyncRequestId);
-            String errorMsg = (String) result.get('ErrorMsg');
-            
-            if (String.isNotBlank(errorMsg)) {
-                return errorMsg;
+            ApiResponse res = send('GET', '/services/data/', null, SHORT_TIMEOUT_MS);
+            if (!res.isSuccess) {
+                return null;
             }
-            
-            // Try to get detailed compile errors from members
-            String soql = 'SELECT ContentEntity.Name, CompilerErrors FROM ApexClassMember ' +
-                         'WHERE MetadataContainerId IN (SELECT MetadataContainerId FROM ContainerAsyncRequest WHERE Id = \'' + asyncRequestId + '\')';
-            
-            ApiResponse queryRes = doQuery(soql);
-            
-            if (queryRes.isSuccess) {
-                Map<String, Object> queryResult = (Map<String, Object>) JSON.deserializeUntyped(queryRes.body);
-                List<Object> records = (List<Object>) queryResult.get('records');
-                
-                List<String> errors = new List<String>();
-                if (records != null) {
-                    for (Object record : records) {
-                        Map<String, Object> rec = (Map<String, Object>) record;
-                        String compilerErrors = (String) rec.get('CompilerErrors');
-                        
-                        if (String.isNotBlank(compilerErrors) && compilerErrors != '[]' && compilerErrors != 'null') {
-                            Map<String, Object> contentEntity = (Map<String, Object>) rec.get('ContentEntity');
-                            String componentName = contentEntity != null ? (String) contentEntity.get('Name') : 'Unknown';
-                            errors.add(componentName + ': ' + compilerErrors);
-                        }
-                    }
-                }
-                
-                if (!errors.isEmpty()) {
-                    return String.join(errors, '\n');
+            Decimal latest;
+            for (Object entry : (List<Object>) JSON.deserializeUntyped(res.body)) {
+                Decimal version = Decimal.valueOf((String) ((Map<String, Object>) entry).get('version'));
+                if (latest == null || version > latest) {
+                    latest = version;
                 }
             }
-            
-            return 'Deployment failed without detailed error message';
-            
+            return latest;
         } catch (Exception e) {
-            return 'Error retrieving error details: ' + e.getMessage();
+            System.debug(LoggingLevel.WARN, 'Could not read supported API versions: ' + e.getMessage());
+            return null;
         }
+    }
+    
+    public static Boolean isSupportedType(String artifactType) {
+        return MEMBER_TYPES.containsKey(artifactType);
+    }
+    
+    /** Uses an endpoint at least as new as the version being written. */
+    public static void useVersionAtLeast(Decimal apiVersion) {
+        if (apiVersion != null && apiVersion > endpointVersion) {
+            endpointVersion = apiVersion.setScale(1);
+        }
+    }
+    
+    /** Full Tooling record, including the complete Metadata value. */
+    public static Map<String, Object> getComponent(String artifactType, String componentId) {
+        requireSupportedType(artifactType);
+        return get('/sobjects/' + artifactType + '/' + checkId(componentId), 'read ' + artifactType);
+    }
+    
+    public static String createContainer(String name) {
+        return create('MetadataContainer', new Map<String, Object>{ 'Name' => name });
+    }
+    
+    /** All four member types take their source in Body, including Visualforce. */
+    public static void addMember(String containerId, String artifactType, String componentId, String body, Map<String, Object> metadata) {
+        requireSupportedType(artifactType);
+        create(MEMBER_TYPES.get(artifactType), new Map<String, Object>{
+            'MetadataContainerId' => checkId(containerId),
+            'ContentEntityId' => checkId(componentId),
+            'Body' => body,
+            'Metadata' => metadata
+        });
+    }
+    
+    public static String submitContainer(String containerId, Boolean checkOnly) {
+        return create('ContainerAsyncRequest', new Map<String, Object>{
+            'MetadataContainerId' => checkId(containerId),
+            'IsCheckOnly' => checkOnly
+        });
+    }
+    
+    public static Map<String, Object> getContainerRequest(String requestId) {
+        return get('/sobjects/ContainerAsyncRequest/' + checkId(requestId), 'read the deployment status');
+    }
+    
+    public static void abortContainerRequest(String requestId) {
+        ApiResponse res = send('PATCH', toolingPath() + '/sobjects/ContainerAsyncRequest/' + checkId(requestId),
+            new Map<String, Object>{ 'State' => 'Aborted' }, SHORT_TIMEOUT_MS);
+        requireSuccess(res, 'cancel the deployment');
+    }
+    
+    public static void deleteContainer(String containerId) {
+        ApiResponse res = send('DELETE', toolingPath() + '/sobjects/MetadataContainer/' + checkId(containerId), null, SHORT_TIMEOUT_MS);
+        requireSuccess(res, 'delete the metadata container');
+    }
+    
+    public static List<Object> query(String soql) {
+        return (List<Object>) get('/query/?q=' + EncodingUtil.urlEncode(soql, 'UTF-8'), 'query the Tooling API').get('records');
+    }
+    
+    private static Map<String, Object> get(String path, String action) {
+        ApiResponse res = send('GET', toolingPath() + path, null, LONG_TIMEOUT_MS);
+        requireSuccess(res, action);
+        return res.asMap();
+    }
+    
+    private static String create(String objectType, Map<String, Object> record) {
+        ApiResponse res = send('POST', toolingPath() + '/sobjects/' + objectType, record, LONG_TIMEOUT_MS);
+        requireSuccess(res, 'create ' + objectType);
+        return (String) res.asMap().get('id');
+    }
+    
+    private static String toolingPath() {
+        return '/services/data/v' + endpointVersion.setScale(1).toPlainString() + '/tooling';
+    }
+    
+    // Bodies are never logged: they contain customer source code.
+    private static ApiResponse send(String method, String path, Object body, Integer timeoutMs) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:' + NAMED_CREDENTIAL_NAME + path);
+        req.setMethod(method);
+        req.setHeader('Content-Type', 'application/json');
+        req.setTimeout(timeoutMs);
+        if (body != null) {
+            req.setBody(JSON.serialize(body));
+        }
+        return new ApiResponse(new Http().send(req));
+    }
+    
+    private static void requireSuccess(ApiResponse res, String action) {
+        if (!res.isSuccess) {
+            throw new ToolingApiException('Could not ' + action + ': ' + res.errorMessage);
+        }
+    }
+    
+    private static void requireSupportedType(String artifactType) {
+        if (!isSupportedType(artifactType)) {
+            throw new ToolingApiException('Unsupported component type: ' + artifactType);
+        }
+    }
+    
+    // Ids can arrive from the browser and are placed in a URL path.
+    private static String checkId(String value) {
+        if (value == null || !SALESFORCE_ID.matcher(value).matches()) {
+            throw new ToolingApiException('Invalid record Id');
+        }
+        return value;
+    }
+    
+    private static String parseErrorMessage(String responseBody, Integer statusCode) {
+        try {
+            Object parsed = JSON.deserializeUntyped(responseBody);
+            if (parsed instanceof List<Object> && !((List<Object>) parsed).isEmpty()) {
+                parsed = ((List<Object>) parsed)[0];
+            }
+            if (parsed instanceof Map<String, Object>) {
+                Object message = ((Map<String, Object>) parsed).get('message');
+                if (message != null) {
+                    return String.valueOf(message);
+                }
+            }
+        } catch (JSONException e) {
+            return 'HTTP ' + statusCode;
+        }
+        return 'HTTP ' + statusCode;
     }
 }
