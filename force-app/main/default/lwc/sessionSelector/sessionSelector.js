@@ -2,8 +2,8 @@ import { LightningElement, api, track, wire } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { refreshApex } from '@salesforce/apex';
 
-import getScanHistory from '@salesforce/apex/SessionService.getScanHistory';
-import getPlanHistory from '@salesforce/apex/SessionService.getPlanHistory';
+import getScanHistory from '@salesforce/apex/ApiVersionUpdaterController.getScanHistory';
+import getPlanHistory from '@salesforce/apex/ApiVersionUpdaterController.getPlanHistory';
 
 export default class SessionSelector extends LightningElement {
     @api mode = 'scan';

@@ -20,7 +20,6 @@ import getFindingsSummary from '@salesforce/apex/ApiVersionUpdaterController.get
 import createChangePlan from '@salesforce/apex/ApiVersionUpdaterController.createChangePlan';
 import getChangePlan from '@salesforce/apex/ApiVersionUpdaterController.getChangePlan';
 import getChangeItems from '@salesforce/apex/ApiVersionUpdaterController.getChangeItems';
-import executePlanWithBackup from '@salesforce/apex/ApiVersionUpdaterController.executePlanWithBackup';
 import executePlanWithOptions from '@salesforce/apex/ApiVersionUpdaterController.executePlanWithOptions';
 import resetPlanForRetry from '@salesforce/apex/ApiVersionUpdaterController.resetPlanForRetry';
 import getCurrentSession from '@salesforce/apex/ApiVersionUpdaterController.getCurrentSession';

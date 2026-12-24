@@ -11,7 +11,6 @@ public with sharing class ContentService {
         @AuraEnabled public String normalizedHash;
     }
     
-    @AuraEnabled
     public static ContentDto fetchContent(String artifactId, String artifactType) {
         ContentDto dto = new ContentDto();
         dto.artifactId = artifactId;
@@ -41,7 +40,7 @@ public with sharing class ContentService {
                 dto.fullName = cmp.NamespacePrefix != null ? cmp.NamespacePrefix + '.' + cmp.Name : cmp.Name;
             }
             when else {
-                throw new AuraHandledException('Unsupported artifact type: ' + artifactType);
+                throw AccessService.error('Unsupported artifact type: ' + artifactType);
             }
         }
         
@@ -56,7 +55,6 @@ public with sharing class ContentService {
         return dto;
     }
     
-    @AuraEnabled
     public static String computeHash(String content) {
         if (String.isBlank(content)) {
             return 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -85,7 +83,6 @@ public with sharing class ContentService {
         return normalized;
     }
     
-    @AuraEnabled
     public static Map<String, String> fetchContentBatch(List<String> artifactIds, String artifactType) {
         Map<String, String> hashes = new Map<String, String>();
         
@@ -146,7 +143,6 @@ public with sharing class ContentService {
         @AuraEnabled public List<String> changedSections;
     }
     
-    @AuraEnabled
     public static DiffResultDto compareDiff(String oldContent, String newContent) {
         DiffResultDto result = new DiffResultDto();
         result.changedSections = new List<String>();

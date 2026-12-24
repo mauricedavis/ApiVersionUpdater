@@ -21,7 +21,6 @@ public with sharing class CodeRefactorService {
         @AuraEnabled public List<String> calloutStatements;
     }
     
-    @AuraEnabled
     public static CodeAnalysis analyzeClass(String className) {
         CodeAnalysis analysis = new CodeAnalysis();
         analysis.className = className;
@@ -58,13 +57,12 @@ public with sharing class CodeRefactorService {
         return analysis;
     }
     
-    @AuraEnabled
     public static RefactorResult previewRefactor(String className, String fixOption) {
         RefactorResult result = new RefactorResult();
         result.changes = new List<String>();
         
         try {
-            List<ApexClass> existingClasses = [SELECT Id, Name FROM ApexClass WHERE Name = :className LIMIT 1];
+            List<ApexClass> existingClasses = [SELECT Id, Name FROM ApexClass WHERE Name = :className AND NamespacePrefix = null LIMIT 1];
             if (existingClasses.isEmpty()) {
                 result.success = false;
                 result.message = 'Class not found in org: ' + className + '. Please verify the class name.';
@@ -121,86 +119,16 @@ public with sharing class CodeRefactorService {
         return result;
     }
     
-    @AuraEnabled
-    public static RefactorResult applyRefactor(String className, String fixOption) {
-        RefactorResult result = previewRefactor(className, fixOption);
-        
-        if (!result.success) {
-            return result;
-        }
-        
-        try {
-            String deployId = deployApexClass(className, result.refactoredCode);
-            result.deploymentId = deployId;
-            result.message = 'Refactoring applied successfully! Deployment ID: ' + deployId;
-            
-        } catch (Exception e) {
-            result.success = false;
-            result.message = 'Auto-deployment failed: ' + e.getMessage() + 
-                '\n\nThe refactored code has been generated successfully. To apply manually:\n' +
-                '1. Copy the refactored code from the preview\n' +
-                '2. Go to Setup → Apex Classes → ' + className + '\n' +
-                '3. Click Edit and replace the code\n' +
-                '4. Save the class';
-        }
-        
-        return result;
-    }
-    
     private static String getApexClassBody(String className) {
         List<ApexClass> classes = [
-            SELECT Id, Body FROM ApexClass WHERE Name = :className LIMIT 1
+            SELECT Id, Body FROM ApexClass WHERE Name = :className AND NamespacePrefix = null LIMIT 1
         ];
         
         if (!classes.isEmpty() && String.isNotBlank(classes[0].Body)) {
             return classes[0].Body;
         }
         
-        return getApexClassBodyViaTooling(className);
-    }
-    
-    private static String getApexClassBodyViaTooling(String className) {
-        String sessionId = getValidSessionId();
-        if (String.isBlank(sessionId)) {
-            return null;
-        }
-        
-        String endpoint = URL.getOrgDomainUrl().toExternalForm() + 
-            '/services/data/v65.0/tooling/query/?q=' +
-            EncodingUtil.urlEncode('SELECT Id, Body FROM ApexClass WHERE Name = \'' + 
-                String.escapeSingleQuotes(className) + '\'', 'UTF-8');
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('GET');
-        req.setHeader('Authorization', 'Bearer ' + sessionId);
-        req.setHeader('Content-Type', 'application/json');
-        
-        try {
-            Http http = new Http();
-            HttpResponse res = http.send(req);
-            
-            if (res.getStatusCode() == 200) {
-                Map<String, Object> response = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
-                List<Object> records = (List<Object>) response.get('records');
-                if (!records.isEmpty()) {
-                    Map<String, Object> record = (Map<String, Object>) records[0];
-                    return (String) record.get('Body');
-                }
-            }
-        } catch (Exception e) {
-            System.debug('Tooling API error: ' + e.getMessage());
-        }
-        
         return null;
-    }
-    
-    private static String getValidSessionId() {
-        String sessionId = UserInfo.getSessionId();
-        if (String.isNotBlank(sessionId) && !sessionId.startsWith('00D')) {
-            return sessionId;
-        }
-        return sessionId;
     }
     
     private static Boolean isDmlStatement(String line) {
@@ -390,235 +318,25 @@ public with sharing class CodeRefactorService {
         return qClass;
     }
     
-    private static String deployApexClass(String className, String newBody) {
-        List<ApexClass> classes = [
-            SELECT Id FROM ApexClass WHERE Name = :className LIMIT 1
-        ];
-        
-        if (classes.isEmpty()) {
-            throw new AuraHandledException('Class not found: ' + className);
-        }
-        
-        String classId = classes[0].Id;
-        
-        try {
-            String containerId = createMetadataContainer();
-            addApexClassMember(containerId, classId, newBody);
-            String asyncRequestId = deployContainer(containerId);
-            return asyncRequestId;
-        } catch (System.CalloutException ce) {
-            throw new AuraHandledException('Tooling API callout failed. This may be due to session restrictions. Error: ' + ce.getMessage() + 
-                '. Please copy the refactored code from the preview and apply it manually in Developer Console.');
-        } catch (Exception e) {
-            throw new AuraHandledException('Deployment failed: ' + e.getMessage() + ' (' + e.getTypeName() + ')');
-        }
-    }
-    
-    private static String createMetadataContainer() {
-        String endpoint = URL.getOrgDomainUrl().toExternalForm() + 
-            '/services/data/v65.0/tooling/sobjects/MetadataContainer';
-        
-        Map<String, Object> container = new Map<String, Object>{
-            'Name' => 'RefactorContainer_' + System.currentTimeMillis()
-        };
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('POST');
-        req.setHeader('Authorization', 'Bearer ' + UserInfo.getSessionId());
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(container));
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() == 201) {
-            Map<String, Object> result = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
-            return (String) result.get('id');
-        }
-        
-        throw new AuraHandledException('Failed to create container: ' + res.getBody());
-    }
-    
-    private static void addApexClassMember(String containerId, String classId, String body) {
-        String endpoint = URL.getOrgDomainUrl().toExternalForm() + 
-            '/services/data/v65.0/tooling/sobjects/ApexClassMember';
-        
-        Map<String, Object> member = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'ContentEntityId' => classId,
-            'Body' => body
-        };
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('POST');
-        req.setHeader('Authorization', 'Bearer ' + UserInfo.getSessionId());
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(member));
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() != 201) {
-            throw new AuraHandledException('Failed to add class member: ' + res.getBody());
-        }
-    }
-    
-    private static String deployContainer(String containerId) {
-        String endpoint = URL.getOrgDomainUrl().toExternalForm() + 
-            '/services/data/v65.0/tooling/sobjects/ContainerAsyncRequest';
-        
-        Map<String, Object> asyncRequest = new Map<String, Object>{
-            'MetadataContainerId' => containerId,
-            'IsCheckOnly' => false
-        };
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('POST');
-        req.setHeader('Authorization', 'Bearer ' + UserInfo.getSessionId());
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(asyncRequest));
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() == 201) {
-            Map<String, Object> result = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
-            return (String) result.get('id');
-        }
-        
-        throw new AuraHandledException('Failed to deploy: ' + res.getBody());
-    }
-    
     private class CalloutBlock {
         public String code;
         public Integer startLine;
         public Integer endLine;
     }
     
-    @AuraEnabled
     public static Map<String, Object> cleanupOrphanedContainers() {
-        Map<String, Object> result = new Map<String, Object>();
-        Integer containersDeleted = 0;
-        Integer requestsAborted = 0;
-        List<String> errors = new List<String>();
-        String baseUrl = URL.getOrgDomainUrl().toExternalForm();
-        String sessionId = UserInfo.getSessionId();
-        
         try {
-            List<Object> allContainers = queryTooling(baseUrl, sessionId, 
-                'SELECT Id, Name FROM MetadataContainer');
-            
-            for (Object record : allContainers) {
-                Map<String, Object> container = (Map<String, Object>) record;
-                String containerId = (String) container.get('Id');
-                String containerName = (String) container.get('Name');
-                
-                try {
-                    deleteToolingRecord(baseUrl, sessionId, 'MetadataContainer', containerId);
-                    containersDeleted++;
-                } catch (Exception e) {
-                    errors.add('Container ' + containerName + ': ' + e.getMessage());
-                }
-            }
-            
-            List<Object> stuckRequests = queryTooling(baseUrl, sessionId, 
-                'SELECT Id, State FROM ContainerAsyncRequest WHERE State IN (\'Queued\', \'Pending\', \'InProgress\')');
-            
-            for (Object record : stuckRequests) {
-                Map<String, Object> req = (Map<String, Object>) record;
-                String reqId = (String) req.get('Id');
-                
-                try {
-                    abortAsyncRequest(baseUrl, sessionId, reqId);
-                    requestsAborted++;
-                } catch (Exception e) {
-                    errors.add('AsyncRequest ' + reqId + ': ' + e.getMessage());
-                }
-            }
-            
-            result.put('success', true);
-            result.put('containersDeleted', containersDeleted);
-            result.put('requestsAborted', requestsAborted);
-            
-            String msg = 'Cleaned up ' + containersDeleted + ' container(s)';
-            if (requestsAborted > 0) {
-                msg += ' and aborted ' + requestsAborted + ' pending request(s)';
-            }
-            result.put('message', msg);
-            
-            if (!errors.isEmpty()) {
-                result.put('errors', errors);
-                result.put('message', msg + '. Some errors occurred - see details.');
-            }
-            
+            Integer deleted = ContainerDeployService.deleteAbandonedContainers();
+            return new Map<String, Object>{
+                'success' => true,
+                'containersDeleted' => deleted,
+                'message' => 'Cleaned up ' + deleted + ' container(s) left by this app'
+            };
         } catch (Exception e) {
-            result.put('success', false);
-            result.put('message', 'Cleanup failed: ' + e.getMessage());
-        }
-        
-        return result;
-    }
-    
-    private static List<Object> queryTooling(String baseUrl, String sessionId, String query) {
-        String endpoint = baseUrl + '/services/data/v65.0/tooling/query/?q=' +
-            EncodingUtil.urlEncode(query, 'UTF-8');
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('GET');
-        req.setHeader('Authorization', 'Bearer ' + sessionId);
-        req.setHeader('Content-Type', 'application/json');
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() == 200) {
-            Map<String, Object> response = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
-            return (List<Object>) response.get('records');
-        }
-        
-        return new List<Object>();
-    }
-    
-    private static void deleteToolingRecord(String baseUrl, String sessionId, String objectType, String recordId) {
-        String endpoint = baseUrl + '/services/data/v65.0/tooling/sobjects/' + objectType + '/' + recordId;
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('DELETE');
-        req.setHeader('Authorization', 'Bearer ' + sessionId);
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() != 204 && res.getStatusCode() != 200) {
-            throw new AuraHandledException('Delete failed: ' + res.getStatusCode());
+            return new Map<String, Object>{
+                'success' => false,
+                'message' => 'Cleanup failed: ' + e.getMessage()
+            };
         }
     }
-    
-    private static void abortAsyncRequest(String baseUrl, String sessionId, String requestId) {
-        String endpoint = baseUrl + '/services/data/v65.0/tooling/sobjects/ContainerAsyncRequest/' + requestId;
-        
-        Map<String, Object> updateBody = new Map<String, Object>{
-            'State' => 'Aborted'
-        };
-        
-        HttpRequest req = new HttpRequest();
-        req.setEndpoint(endpoint);
-        req.setMethod('PATCH');
-        req.setHeader('Authorization', 'Bearer ' + sessionId);
-        req.setHeader('Content-Type', 'application/json');
-        req.setBody(JSON.serialize(updateBody));
-        
-        Http http = new Http();
-        HttpResponse res = http.send(req);
-        
-        if (res.getStatusCode() != 204 && res.getStatusCode() != 200 && res.getStatusCode() != 204) {
-            throw new AuraHandledException('Abort failed: ' + res.getStatusCode());
-        }
-    }
-    
 }

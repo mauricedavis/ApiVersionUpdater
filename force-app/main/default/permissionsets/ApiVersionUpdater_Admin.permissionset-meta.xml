@@ -3,11 +3,6 @@
     <description>Full access to API Version Updater custom objects and fields</description>
     <fieldPermissions>
         <editable>true</editable>
-        <field>BackupItem__c.ArtifactType__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <fieldPermissions>
-        <editable>true</editable>
         <field>BackupItem__c.BackupCreatedAt__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -54,11 +49,11 @@
     <hasActivationRequired>false</hasActivationRequired>
     <label>API Version Updater Admin</label>
     <objectPermissions>
-        <allowCreate>true</allowCreate>
-        <allowDelete>true</allowDelete>
-        <allowEdit>true</allowEdit>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
         <allowRead>true</allowRead>
-        <modifyAllRecords>true</modifyAllRecords>
+        <modifyAllRecords>false</modifyAllRecords>
         <object>AuditEvent__c</object>
         <viewAllRecords>true</viewAllRecords>
     </objectPermissions>

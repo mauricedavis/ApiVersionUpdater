@@ -114,7 +114,6 @@ public with sharing class BackupNotificationSchedulable implements Schedulable {
         }
     }
     
-    @AuraEnabled
     public static Map<String, Object> getScheduleStatus() {
         String jobName = 'API Version Updater - Backup Notification Check';
         
@@ -139,7 +138,6 @@ public with sharing class BackupNotificationSchedulable implements Schedulable {
         return status;
     }
     
-    @AuraEnabled
     public static void toggleSchedule(Boolean enable) {
         if (enable) {
             scheduleDaily();

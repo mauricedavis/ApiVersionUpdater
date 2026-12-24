@@ -17,7 +17,7 @@ The application provides a modern, streamlined interface with step-based navigat
 - **Dashboard** - Compliance overview, version distribution, and Recent Sessions for quick access to previous work
 - **Scan** - Real-time scan progress and status
 - **Review** - Component findings with analysis results and alerts
-- **Plan** - Change plan creation, validation, and deployment with test level options
+- **Plan** - Change plan creation, validation, and deployment
 - **Backup** - Component backup management, restore capability, and deployment history
 
 ## Features
@@ -27,7 +27,7 @@ The application provides a modern, streamlined interface with step-based navigat
 #### Dashboard & Inventory
 - Real-time compliance metrics showing components needing upgrade
 - Version distribution visualization across all component types
-- Support for Apex Classes, Triggers, Visualforce Pages, Aura Components, and LWCs
+- Support for Apex Classes, Triggers, Visualforce Pages, and Visualforce Components (Aura and LWC are not covered yet)
 - Configurable target API version and scope policies
 
 #### Scanning & Analysis
@@ -46,7 +46,7 @@ The application provides a modern, streamlined interface with step-based navigat
 
 #### Deployment Workflow
 - Two-step validation and deploy process
-- **Test Level Selection** - Choose from No Tests, Run Local Tests, or Run All Tests
+- Compiles before saving. Salesforce cannot run Apex tests as part of this kind of save, so run your tests after each update
 - Backup creation before deployment (optional)
 - Deployment of selected components only
 - Real-time status tracking
@@ -61,7 +61,7 @@ The application provides a modern, streamlined interface with step-based navigat
 - Individual or bulk restore capability
 - Backup expiration tracking (90 days)
 - Deployment history with version change details and direct component links
-- Manual restore workflow with "Copy Code" and "Open in Setup" options
+- Automatic restore of the saved source and original API version, with a manual option
 
 #### Session Management
 - Persistent session tracking across browser refreshes
@@ -84,7 +84,7 @@ The application provides a modern, streamlined interface with step-based navigat
 
 ### Prerequisites
 - Salesforce CLI (`sf` command)
-- A Salesforce sandbox or scratch org with API version 55.0+
+- A Salesforce sandbox, scratch org or Developer Edition org. Salesforce does not allow Apex to be changed directly in a production org, so the app only scans there
 - System Administrator profile or equivalent permissions
 
 ### Deploy to Org
@@ -102,70 +102,20 @@ sf org assign permset --name Deployer_Admin --target-org YOUR_ORG_ALIAS
 
 ### Post-Installation
 
-After deployment, you need to configure Named Credentials for the Tooling API integration. The app includes a Setup Wizard that guides you through this process.
+The app reaches the Tooling API through a Named Credential. The Setup Wizard in the app shows these steps with values to copy. The credential is created by hand because it holds org-specific addresses and secrets that do not belong in source control.
 
-#### Step 1: Create a Connected App
+1. **External Client App** (Setup > External Client App Manager). Enable OAuth with the scopes `api` and `refresh_token, offline_access`, and keep PKCE on.
+2. **External Auth Identity Provider** (Setup > Named Credentials). Use the Authorization Code flow with the app's key and secret, `https://YOUR_DOMAIN.my.salesforce.com/services/oauth2/authorize` and `/services/oauth2/token`, and PKCE. Copy its Callback URL back into the External Client App.
+3. **External Credential** named `API_Version_Updater`: OAuth 2.0, Browser Flow, the provider above, scope `api refresh_token`, and a **Per User** principal named `API_Version_Updater_User`.
+4. **Named Credential** named exactly `API_Version_Updater_Tooling`: URL `https://YOUR_DOMAIN.my.salesforce.com`, using that External Credential, with Generate Authorization Header on.
+5. **Permission set** `ApiVersionUpdater_API_Access`: add the principal under External Credential Principal Access, give it access to User External Credentials, and assign it to the people who deploy.
+6. **Each user**: Personal Settings > External Credentials > Allow Access.
 
-1. Go to **Setup**, then search for **App Manager** in Quick Find
-2. Click **App Manager** (under Apps)
-3. Click **New Connected App** button in the top-right corner
-   > **Note**: Do NOT go to "Manage Connected Apps" - that page is for managing existing apps, not creating new ones
-4. Fill in the Basic Information:
-   - **Connected App Name**: `API Version Updater`
-   - **API Name**: `API_Version_Updater`
-   - **Contact Email**: Your email address
-5. Enable OAuth Settings:
-   - Check **Enable OAuth Settings**
-   - **Callback URL**: `https://YOUR_ORG_DOMAIN/services/authcallback/API_Version_Updater`
-   - **Selected OAuth Scopes**:
-     - Access the Tooling API (api)
-     - Manage user data via APIs (api)
-     - Perform requests at any time (refresh_token, offline_access)
-6. Check **Enable for Device Flow** (recommended)
-7. Click **Save** and note the Consumer Key and Consumer Secret
+### Upgrading from 1.3
 
-#### Step 2: Create External Credential
-
-1. Go to **Setup > Named Credentials > External Credentials**
-2. Click **New**
-3. Configure:
-   - **Label**: `API Version Updater`
-   - **Name**: `API_Version_Updater`
-   - **Authentication Protocol**: OAuth 2.0
-   - **Authentication Flow Type**: Browser Flow
-   - **Identity Provider URL**: Your org URL (e.g., `https://yourorg.my.salesforce.com`)
-   - **Scope**: `api refresh_token`
-4. Add the Consumer Key and Consumer Secret from your Connected App
-5. Add a Principal:
-   - **Principal Name**: `API_Version_Updater_User`
-   - **Principal Type**: Per User Principal
-6. Click **Save**
-
-#### Step 3: Create Named Credential
-
-1. Go to **Setup > Named Credentials > Named Credentials**
-2. Click **New**
-3. Configure:
-   - **Label**: `API Version Updater Tooling API`
-   - **Name**: `API_Version_Updater_Tooling`
-   - **URL**: Your org URL (e.g., `https://yourorg.my.salesforce.com`)
-   - **External Credential**: `API_Version_Updater`
-4. Click **Save**
-
-#### Step 4: Assign Permission Set and Authenticate
-
-1. Go to **Setup > Permission Sets**
-2. Find **API Version Updater API Access** and assign it to users who need access
-3. Go to **Setup > External Credentials > API Version Updater**
-4. Under **User External Credentials**, click your username (or create new)
-5. Click **Authenticate** and complete the OAuth flow in the popup
-
-#### Step 5: Access the Application
-
-1. Navigate to the App Launcher and search for "API Version Updater"
-2. The Setup Wizard will verify your configuration
-3. Click the gear icon in the header to configure your target API version
-4. Run your first compliance scan from the Dashboard
+- Version 1.3 deployed a Remote Site Setting named `SelfOrg`. It is no longer needed. Removing it from this repository does not remove it from an org, so delete it in Setup.
+- Backups made before 1.4 can be viewed and restored manually, but not automatically.
+- Non-admin users now need `Scanner_ReadOnly`, `Analyzer` or `Deployer_Admin`. Users with Modify Metadata keep full access.
 
 ## Data Model
 
@@ -209,7 +159,11 @@ After deployment, you need to configure Named Credentials for the Tooling API in
 | `SessionService` | User session state management |
 | `OrgContextService` | Org information and capabilities |
 | `SettingsService` | Application configuration |
-| `ToolingApiService` | Centralized Tooling API calls via Named Credentials |
+| `ToolingApiService` | The only class that calls the Tooling API, through the Named Credential |
+| `ContainerDeployService` | Compiles and saves components for validation, deployment and restore |
+| `ApexHeaderComment` | Records version changes in Apex header comments |
+| `AccessService` | Permission checks for every action |
+| `RestoreService` | Restores saved source and API version |
 
 ### Lightning Web Components
 | Component | Purpose |
@@ -258,9 +212,9 @@ After deployment, you need to configure Named Credentials for the Tooling API in
 5. **Validate & Deploy**
    - Select components to deploy
    - Click "Validate Selected" to check compilation
-   - **Choose Test Level** (No Tests, Local Tests, or All Tests)
    - Enable backup option (recommended)
-   - Click "Deploy Now" to apply changes
+   - Click "Deploy Now" to apply changes (up to 100 components per run)
+   - Run your Apex tests, then release to production with your normal process
 
 6. **Monitor & Restore (if needed)**
    - Check deployment status in Current Session card
@@ -289,7 +243,12 @@ force-app/
 
 ### Running Tests
 ```bash
-sf apex run test --target-org YOUR_ORG_ALIAS --code-coverage
+# Apex
+sf apex run test --target-org YOUR_ORG_ALIAS --test-level RunLocalTests --code-coverage --wait 20
+
+# Lightning Web Components
+npm install
+npm test
 ```
 
 ### Local Development
@@ -300,7 +259,17 @@ sf project deploy start --source-dir force-app --target-org YOUR_ORG_ALIAS --wat
 
 ## Changelog
 
-### Version 1.3 (Current)
+### Version 1.4 (Current)
+- **Named Credential everywhere** - Deploy, restore and cleanup no longer send the user's session ID
+- **Keeps component settings** - Status, labels and package versions are preserved when the API version changes
+- **Automatic restore** - Puts back the saved source and the original API version, after checking the backup file is unchanged
+- **Background compiling** - Validation, deployment and restore wait for Salesforce instead of timing out
+- **Permission checks** - Every action is checked on the server
+- **Clear errors** - Compile errors are shown per component
+- **Fixes** - Header comments containing `$` or `\`, plans marked deployed after validate-only runs, lost deployment history on retry, failing backup cleanup and "Mark as Deployed"
+- **Removed** - Automatic rewriting of Apex classes, the test level option (it had no effect), and the `SelfOrg` Remote Site Setting
+
+### Version 1.3
 - **Named Credentials Integration** - Robust OAuth-based authentication for Tooling API calls
   - Eliminates session timeout issues in Lightning context
   - Per-User Principal authentication for security
