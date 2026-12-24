@@ -43,7 +43,9 @@ private class DeploymentServiceTest {
         String runId = ApiVersionUpdaterController.executePlanWithOptions(plan.Id, true, new List<String>{ item.Id }, null, false);
         Test.stopTest();
         
-        Assert.areEqual('Applied', reload(item).ApplyStatus__c, reload(item).ErrorDetails__c);
+        // The message argument of an assertion cannot be null, so the error gets its own check.
+        Assert.isNull(reload(item).ErrorDetails__c);
+        Assert.areEqual('Applied', reload(item).ApplyStatus__c);
         Assert.areEqual('Completed', [SELECT Status__c FROM DeploymentRun__c WHERE Id = :runId].Status__c);
         Assert.areEqual('Deployed', [SELECT Status__c FROM ChangePlan__c WHERE Id = :plan.Id].Status__c);
         Assert.areEqual(1, [SELECT COUNT() FROM BackupItem__c WHERE DeploymentRun__c = :runId AND ContentHash__c != null AND ContentDocumentId__c != null]);

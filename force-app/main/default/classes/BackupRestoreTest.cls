@@ -46,7 +46,8 @@ private class BackupRestoreTest {
         Assert.areEqual(current.Body, member.get('Body'));
         Decimal sentVersion = Decimal.valueOf(String.valueOf(((Map<String, Object>) member.get('Metadata')).get('apiVersion')));
         Assert.areEqual(current.ApiVersion, sentVersion);
-        Assert.isTrue(result.success, result.errorMessage);
+        Assert.isNull(result.errorMessage);
+        Assert.isTrue(result.success);
         Assert.areEqual('Restored', ApiVersionUpdaterController.getBackupItems(item.DeploymentRun__c)[0].restoreStatus);
     }
     
